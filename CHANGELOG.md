@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.11.5] - 2026-11-29
+
 ### Added
 - Phone: **On the empty island** (Look) chooses what sits beside the camera when nothing is playing: **Time and battery** (as before), **Time only** (the hours left of the camera, the minutes right of it) or **Nothing**. It replaces the "Time on the empty island" switch; switched off, it becomes Nothing.
 

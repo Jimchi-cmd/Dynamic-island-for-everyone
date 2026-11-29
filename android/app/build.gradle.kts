@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.jimchi_cmd.islet"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.11.4"
+        versionCode = 26
+        versionName = "0.11.5"
     }
 
     compileOptions {
