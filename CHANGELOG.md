@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-29
+
 ### Added
 - **Animation** (phone: Look; computer: Settings → Look, or `islet look motion`): **Calm** (slower, never bounces), **Normal** or **Bouncy**.
 - Phone: swipe a notification up to put it away now, or down to open it.
