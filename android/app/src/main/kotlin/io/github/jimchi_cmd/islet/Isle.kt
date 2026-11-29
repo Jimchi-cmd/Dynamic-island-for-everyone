@@ -129,6 +129,16 @@ object Isle {
     var cameraOn = false
     var micOn = false
     var torchOn = false
+
+    /** The flashlight's strength (1 to `torchMax`; `torchMax` 1: on or off only). */
+    var torchLevel = 1
+    var torchMax = 1
+
+    /** The Wi-Fi hotspot is on. */
+    var hotspot = false
+
+    /** Power saving (battery saver) is on. */
+    var powerSave = false
     var battery = -1
     var charging = false
     var screenOn = true
@@ -386,6 +396,16 @@ object Isle {
             start(Intent(app, ReplyActivity::class.java))
         } else {
             send(action.actionIntent)
+        }
+        changed()
+    }
+
+    /** The flashlight's activity on the island while it is on (if wanted), gone when it is off. */
+    fun syncTorch() {
+        if (torchOn && prefs.flashlightLive) {
+            island.put(Live.Flashlight(torchLevel, torchMax))
+        } else if (island.all.any { it is Live.Flashlight }) {
+            island.remove("flashlight")
         }
         changed()
     }

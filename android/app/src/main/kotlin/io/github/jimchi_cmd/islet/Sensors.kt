@@ -22,6 +22,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.provider.Settings
@@ -62,6 +63,18 @@ object Sensors {
                         else -> Pop.RingerMode.Ring
                     }
                     Isle.pop(Pop.Ringer(mode))
+                }
+                HOTSPOT_CHANGED -> {
+                    val was = Isle.hotspot
+                    Isle.hotspot = hotspotOn(intent)
+                    if (p.popModes && was != Isle.hotspot && !fresh()) Isle.pop(Pop.Hotspot(Isle.hotspot))
+                    Isle.changed()
+                }
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                    val was = Isle.powerSave
+                    readPowerSave()
+                    if (p.popModes && was != Isle.powerSave) Isle.pop(Pop.PowerSaver(Isle.powerSave))
+                    Isle.changed()
                 }
                 Intent.ACTION_AIRPLANE_MODE_CHANGED -> {
                     Isle.airplane = intent.getBooleanExtra("state", false)
@@ -138,6 +151,13 @@ object Sensors {
     private const val BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
     private const val EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
     private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+
+    /** The system's broadcast when the Wi-Fi hotspot changes, and its "on" state. */
+    const val HOTSPOT_CHANGED = "android.net.wifi.WIFI_AP_STATE_CHANGED"
+    private const val HOTSPOT_STATE = "wifi_state"
+    private const val HOTSPOT_ENABLED = 13
+
+    fun hotspotOn(intent: Intent): Boolean = intent.getIntExtra(HOTSPOT_STATE, 0) == HOTSPOT_ENABLED
     private const val EXTRA_VOLUME_STREAM = "android.media.EXTRA_VOLUME_STREAM_TYPE"
 
     /** A connected device's charge, if Android knows it already (-1 if not). */
@@ -188,6 +208,10 @@ object Sensors {
                 }
             }
         }
+    }
+
+    private fun readPowerSave() {
+        Isle.powerSave = ctx.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
     }
 
     private fun readDnd() {
@@ -291,7 +315,27 @@ object Sensors {
     private val torch = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             Isle.torchOn = enabled
+            readTorchLevel(cameraId)
             updateCamera()
+            Isle.syncTorch()
+        }
+
+        override fun onTorchStrengthLevelChanged(cameraId: String, newStrengthLevel: Int) {
+            Isle.torchLevel = newStrengthLevel
+            Isle.syncTorch()
+        }
+    }
+
+    /** The flashlight's strength and range, where the phone shares them (Android 13 on). */
+    private fun readTorchLevel(cameraId: String) {
+        val cm = ctx.getSystemService(CameraManager::class.java) ?: return
+        Isle.torchMax = Controls.torchMax(cm, cameraId)
+        if (Build.VERSION.SDK_INT >= 33 && Isle.torchMax > 1) {
+            Isle.torchLevel = try {
+                cm.getTorchStrengthLevel(cameraId)
+            } catch (e: Exception) {
+                Isle.torchMax
+            }
         }
     }
 
@@ -340,11 +384,20 @@ object Sensors {
                 addAction(BATTERY_LEVEL_CHANGED)
             }
             addAction(VOLUME_CHANGED)
+            addAction(HOTSPOT_CHANGED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }
         ContextCompat.registerReceiver(ctx, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         ctx.contentResolver.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS), false, brightness)
         Isle.airplane = Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
         readDnd()
+        readPowerSave()
+        // The hotspot's last state: the system keeps its broadcast.
+        Isle.hotspot = try {
+            ContextCompat.registerReceiver(ctx, null, IntentFilter(HOTSPOT_CHANGED), ContextCompat.RECEIVER_EXPORTED)?.let(::hotspotOn) ?: false
+        } catch (e: Exception) {
+            false
+        }
         readAlarm()
         readRadios()
         try {

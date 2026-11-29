@@ -91,6 +91,15 @@ sealed class Live {
         fun started(now: Long) = now >= startsAt
     }
 
+    /**
+     * The flashlight is on. `level` of `max` is its strength, where the phone
+     * lets apps set it (`max` 1 where it doesn't: only on or off).
+     */
+    data class Flashlight(val level: Int = 1, val max: Int = 1) : Live() {
+        override val id get() = "flashlight"
+        override val priority get() = 30
+    }
+
     /** A download, upload or other task with a progress bar. `percent` -1: unknown. */
     data class Progress(override val id: String, val title: String, val app: String, val percent: Int) : Live() {
         override val priority get() = 40
@@ -161,6 +170,16 @@ sealed class Pop {
     }
 
     data class DoNotDisturb(val on: Boolean) : Pop() {
+        override val lasts get() = 2500L
+    }
+
+    /** The phone's Wi-Fi hotspot was switched on or off. */
+    data class Hotspot(val on: Boolean) : Pop() {
+        override val lasts get() = 2500L
+    }
+
+    /** Power saving (battery saver) was switched on or off. */
+    data class PowerSaver(val on: Boolean) : Pop() {
         override val lasts get() = 2500L
     }
 

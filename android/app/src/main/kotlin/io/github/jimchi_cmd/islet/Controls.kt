@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import islet.island.Pop
+import kotlin.math.roundToInt
 
 /**
  * The control centre's buttons and sliders. Each uses only what Android
@@ -20,15 +21,47 @@ import islet.island.Pop
 object Controls {
     private val app get() = Isle.app
 
-    fun flashlight() {
-        val cm = app.getSystemService(CameraManager::class.java) ?: return
-        val id = try {
-            cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
-        } catch (e: Exception) {
-            null
-        } ?: return Isle.pop(Pop.Info(T.t("No flashlight")))
+    /** The camera with the flashlight, or null (no flashlight). */
+    fun torchCamera(cm: CameraManager): String? = try {
+        cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** How many strengths the flashlight has (1: only on or off). */
+    fun torchMax(cm: CameraManager, id: String): Int = if (Build.VERSION.SDK_INT >= 33) {
         try {
-            cm.setTorchMode(id, !Isle.torchOn)
+            cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
+        } catch (e: Exception) {
+            1
+        }
+    } else {
+        1
+    }
+
+    /** Switch the flashlight on or off (`on` null: the other way round). */
+    fun flashlight(on: Boolean? = null) {
+        val cm = app.getSystemService(CameraManager::class.java) ?: return
+        val id = torchCamera(cm) ?: return Isle.pop(Pop.Info(T.t("No flashlight")))
+        try {
+            cm.setTorchMode(id, on ?: !Isle.torchOn)
+        } catch (e: Exception) {
+            Isle.pop(Pop.Info(T.t("The camera is busy")))
+        }
+    }
+
+    /** Set the flashlight's strength, 0..1 of its range (where the phone allows it; it switches on). */
+    fun torchStrength(fraction: Float) {
+        if (Build.VERSION.SDK_INT < 33) return
+        val cm = app.getSystemService(CameraManager::class.java) ?: return
+        val id = torchCamera(cm) ?: return
+        val max = torchMax(cm, id)
+        if (max <= 1) return
+        val level = (1 + fraction.coerceIn(0f, 1f) * (max - 1)).roundToInt().coerceIn(1, max)
+        try {
+            cm.turnOnTorchWithStrengthLevel(id, level)
+            Isle.torchLevel = level
+            Isle.syncTorch()
         } catch (e: Exception) {
             Isle.pop(Pop.Info(T.t("The camera is busy")))
         }

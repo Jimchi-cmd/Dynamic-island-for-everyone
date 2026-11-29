@@ -7,6 +7,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 - **Animation** (phone: Look; computer: Settings → Look, or `islet look motion`): **Calm** (slower, never bounces), **Normal** or **Bouncy**.
 - Phone: swipe a notification up to put it away now, or down to open it.
+- Phone: the flashlight shows on the island while it is on; tap it for a big switch to put it out and, where the phone allows it (Android 13 and later), a slider for its strength. **Flashlight on the island** (Look) turns it off.
+- Phone: hotspot waves beside the camera while the hotspot is on, a yellow battery while power saving is on, and a pop-up when either is switched on or off.
 - Computer: a notification grows out of the pill with a small bounce, and goes back in gently, as on the phone.
 
 ### Fixed

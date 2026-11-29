@@ -528,7 +528,8 @@ class MainActivity : AppCompatActivity() {
         look.add(kit.toggleRow(T.t("Glowing rim"), T.t("A soft light round the island's edge."), prefs.ring) { prefs.ring = it; changed() })
         look.add(kit.toggleRow(T.t("Border in the album's colour while music plays"), null, prefs.albumBorder) { prefs.albumBorder = it; changed() })
         look.add(kit.toggleRow(T.t("Moving bars beside the song"), null, prefs.bars) { prefs.bars = it; changed() })
-        look.add(kit.toggleRow(T.t("Airplane mode and Do Not Disturb icons"), T.t("A plane or moon on the empty island while they're on."), prefs.modeIcons) { prefs.modeIcons = it; changed() })
+        look.add(kit.toggleRow(T.t("Airplane mode, hotspot and Do Not Disturb icons"), T.t("A plane, hotspot waves or a moon on the empty island while they're on. With power saving on, the battery turns yellow."), prefs.modeIcons) { prefs.modeIcons = it; changed() })
+        look.add(kit.toggleRow(T.t("Flashlight on the island"), T.t("While it's on: tap the island to switch it off or set how bright it is."), prefs.flashlightLive) { prefs.flashlightLive = it; Isle.syncTorch() })
         look.add(kit.toggleRow(T.t("Camera and microphone dots"), T.t("Green and orange dots while an app uses them."), prefs.privacyDots) { prefs.privacyDots = it; changed() })
         look.add(kit.toggleRow(T.t("Hide in landscape"), T.t("For videos and games."), prefs.hideInLandscape) { prefs.hideInLandscape = it; changed() })
     }
@@ -670,7 +671,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         pops.add(kit.toggleRow(T.t("Charging and low battery"), null, prefs.popPower) { prefs.popPower = it })
-        pops.add(kit.toggleRow(T.t("Ring, vibrate and silent"), T.t("Also airplane mode and Do Not Disturb."), prefs.popModes) { prefs.popModes = it })
+        pops.add(kit.toggleRow(T.t("Ring, vibrate and silent"), T.t("Also airplane mode, hotspot, power saving and Do Not Disturb."), prefs.popModes) { prefs.popModes = it })
         pops.add(kit.toggleRow(T.t("Wi-Fi and Bluetooth"), T.t("With the device's battery, when it says."), prefs.popConnections) { prefs.popConnections = it })
         pops.add(kit.toggleRow(T.t("Volume and brightness"), T.t("Shown on the island as well as Android's own slider. Brightness only when set by hand."), prefs.popLevels) { prefs.popLevels = it })
         pops.add(kit.toggleRow(T.t("Screenshots"), null, prefs.popScreenshots) { prefs.popScreenshots = it })

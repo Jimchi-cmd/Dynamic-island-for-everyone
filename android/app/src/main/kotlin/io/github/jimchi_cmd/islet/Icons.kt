@@ -14,7 +14,7 @@ enum class Icon {
     Play, Pause, Next, Previous, Phone, HangUp, Bell, BellOff, Vibrate, Plane, Moon, Wifi, Bluetooth, Bolt,
     Timer, Stopwatch, Arrow, Download, Camera, Mic, Flashlight, Sun, Cloud, Rain, Snow, Storm, Fog, Lock,
     Screenshot, Note, Check, Plus, Minus, Calendar, Video, Close, Gear, Sound, Brightness, Music, Flag, Reset, Clipboard, Gauge, Toggles,
-    Book, Search, Battery, Link, Quote,
+    Book, Search, Battery, Link, Quote, Hotspot, Leaf,
 }
 
 object Icons {
@@ -146,6 +146,23 @@ object Icons {
                 arc(5.5f, 8.5f, 18.5f, 21.5f, 225f, 90f)
                 arc(9f, 12f, 15f, 18f, 225f, 90f)
                 circle(12f, 19f, 1.6f, fill)
+            }
+            Icon.Hotspot -> {
+                // A dot sending out waves either side.
+                circle(12f, 12f, 2f, fill)
+                arc(7f, 7f, 17f, 17f, 135f, 90f)
+                arc(7f, 7f, 17f, 17f, -45f, 90f)
+                arc(3f, 3f, 21f, 21f, 140f, 80f)
+                arc(3f, 3f, 21f, 21f, -40f, 80f)
+            }
+            Icon.Leaf -> {
+                path.reset()
+                path.moveTo(5f, 19f)
+                path.quadTo(4f, 5f, 19.5f, 4.5f)
+                path.quadTo(20f, 20f, 5f, 19f)
+                path.close()
+                c.drawPath(path, stroke)
+                p(5f, 19f, 13f, 11f)
             }
             Icon.Bluetooth -> p(7f, 7.5f, 17f, 16.5f, 12f, 21f, 12f, 3f, 17f, 7.5f, 7f, 16.5f)
             Icon.Bolt -> p(13.5f, 2.5f, 5.5f, 13.5f, 11.5f, 13.5f, 10.5f, 21.5f, 18.5f, 10.5f, 12.5f, 10.5f, close = true, paint = fill)

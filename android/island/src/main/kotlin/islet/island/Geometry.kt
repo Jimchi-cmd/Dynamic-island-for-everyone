@@ -168,6 +168,8 @@ class Geometry(
         is Live.Call -> 120.0
         is Live.Navigation -> 120.0
         is Live.Stopwatch -> 140.0
+        // The switch, and its strength under it.
+        is Live.Flashlight -> 150.0
         null -> controlsHeight
         else -> 128.0
     }

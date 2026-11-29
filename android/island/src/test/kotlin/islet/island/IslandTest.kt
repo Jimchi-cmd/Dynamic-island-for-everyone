@@ -502,4 +502,19 @@ class IslandTest {
         assertEquals(Motion.Bouncy, Motion.of("bouncy"))
         assertEquals(Motion.Normal, Motion.of("wobbly"))
     }
+
+    @Test
+    fun the_flashlight_waits_beside_anything_else() {
+        val island = Island()
+        island.put(Live.Flashlight(3, 5))
+        assertIs<Scene.Compact>(island.scene(0))
+        assertEquals("flashlight", (island.scene(0) as Scene.Compact).live.id)
+        // A song takes the island; the flashlight gets the circle beside it.
+        island.put(Live.Music("Song", "Band", "Player", true, 200_000, 0, 0))
+        val s = island.scene(0) as Scene.Compact
+        assertEquals("music", s.live.id)
+        assertEquals("flashlight", s.second?.id)
+        assertIs<Pop.Hotspot>(Pop.Hotspot(true))
+        assertTrue(Pop.Hotspot(true).key != Pop.PowerSaver(true).key, "both can show, one after the other")
+    }
 }

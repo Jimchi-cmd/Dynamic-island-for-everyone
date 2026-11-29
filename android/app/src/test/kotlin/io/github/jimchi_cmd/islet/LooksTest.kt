@@ -134,6 +134,76 @@ class LooksTest {
     }
 
     @Test
+    fun flashlight_hotspot_and_power_saving() {
+        val v = fresh()
+        val dm = ctx.resources.displayMetrics
+        val dir = System.getenv("ISLET_SHOTS")
+        val yellow = 0xffffd60a.toInt()
+        val green = 0xff32d74b.toInt()
+        fun shot(name: String, heightDp: Int = 110): Bitmap {
+            v.update()
+            v.settle()
+            repeat(25) {
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(16))
+                v.draw(Canvas(Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)))
+            }
+            val bmp = Bitmap.createBitmap(dm.widthPixels, (heightDp * dm.density).toInt(), Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(0xff2b2b33.toInt())
+            v.draw(Canvas(bmp))
+            if (dir != null) {
+                File(dir).mkdirs()
+                File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            return bmp
+        }
+        fun has(bmp: Bitmap, colour: Int): Boolean {
+            for (y in 0 until bmp.height step 2) for (x in 0 until bmp.width step 2) if (bmp.getPixel(x, y) == colour) return true
+            return false
+        }
+        val p = Isle.prefs
+        p.popsDown = true
+        p.idleShows = "both"
+        Isle.battery = 64
+        // Power saving: the battery turns yellow.
+        Isle.powerSave = true
+        assertTrue("a yellow battery", has(shot("saver-idle"), yellow))
+        Isle.powerSave = false
+        assertFalse("green again", has(shot("battery-idle"), yellow))
+        // The hotspot: waves beside the camera.
+        Isle.hotspot = true
+        assertTrue("hotspot waves", has(shot("hotspot-idle"), green))
+        Isle.hotspot = false
+        // Their pop-ups.
+        Isle.island.pop(Pop.Hotspot(true), Isle.now())
+        assertTrue(has(shot("hotspot-pop", 130), green))
+        Isle.island.dismissPop(Isle.now())
+        Isle.island.pop(Pop.PowerSaver(true), Isle.now())
+        assertTrue(has(shot("saver-pop", 130), yellow))
+        Isle.island.dismissPop(Isle.now())
+        // The flashlight: on the island while it's on, with a big switch and its strength when opened.
+        Isle.torchOn = true
+        Isle.torchLevel = 3
+        Isle.torchMax = 5
+        Isle.syncTorch()
+        assertTrue("the flashlight on the island", has(shot("flashlight-small"), yellow))
+        Isle.island.open("flashlight")
+        val card = shot("flashlight-card", 300)
+        assertTrue("a yellow switch", has(card, yellow))
+        assertTrue("its switch and strength take taps", v.hitRects().isNotEmpty() && v.sliderRects().isNotEmpty())
+        Isle.island.close(Isle.now())
+        // Switched off in settings, or put out: gone.
+        p.flashlightLive = false
+        Isle.syncTorch()
+        assertTrue(Isle.island.all.none { it is Live.Flashlight })
+        p.flashlightLive = true
+        Isle.torchOn = false
+        Isle.syncTorch()
+        assertTrue(Isle.island.all.none { it is Live.Flashlight })
+        p.popsDown = false
+        Isle.onChange = null
+    }
+
+    @Test
     fun pop_ups_both_ways() {
         // Set ISLET_SHOTS to a folder to save each pop-up sideways and grown downward.
         val dir = System.getenv("ISLET_SHOTS") ?: return

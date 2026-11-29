@@ -156,6 +156,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
     private val cyan = 0xff64d2ff.toInt()
     private val blue = 0xff0a84ff.toInt()
     private val purple = 0xff7d7aff.toInt()
+    private val yellow = 0xffffd60a.toInt()
 
     init {
         isClickable = true
@@ -882,7 +883,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
             }
             write(c, idleTime(Isle.now()), leftMid, cy + 5 * dp, 14f, white, bold = true, align = Paint.Align.CENTER)
             val dots = p.privacyDots && (Isle.cameraOn || Isle.micOn)
-            val modes = p.modeIcons && (Isle.airplane || Isle.dnd)
+            val modes = p.modeIcons && (Isle.airplane || Isle.dnd || Isle.hotspot)
             val content = (if (Isle.charging) 41f else 29f) * dp
             val right = rightMid + content / 2
             when {
@@ -890,14 +891,17 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                 modes -> {
                     var x = right - 5 * dp
                     if (Isle.dnd) { icon(c, Icon.Moon, x, cy, 12f, purple); x -= 15 * dp }
+                    if (Isle.hotspot) { icon(c, Icon.Hotspot, x, cy, 13f, green); x -= 15 * dp }
                     if (Isle.airplane) icon(c, Icon.Plane, x, cy, 12f, orange)
                 }
                 Isle.battery >= 0 -> {
                     val level = Isle.battery
+                    // Yellow while power saving is on, as phones show it.
                     val colour = when {
+                        level <= 10 && !Isle.charging -> red
+                        Isle.powerSave -> yellow
                         Isle.charging || level > 20 -> green
-                        level > 10 -> orange
-                        else -> red
+                        else -> orange
                     }
                     // The percentage inside the battery, as on the phone's own status bar.
                     battery(c, right - 14 * dp, cy, level, colour, number = true)
@@ -910,6 +914,10 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
             var x = box.left + box.height() * 0.55f
             if (Isle.airplane) {
                 icon(c, Icon.Plane, x, cy, 12f, orange)
+                x += 15 * dp
+            }
+            if (Isle.hotspot) {
+                icon(c, Icon.Hotspot, x, cy, 13f, green)
                 x += 15 * dp
             }
             if (Isle.dnd) icon(c, Icon.Moon, x, cy, 12f, purple)
@@ -984,6 +992,10 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                 if (!drawable(c, extra?.let { Isle.appIcon(it.pkg) }, lx, cy, 16f)) icon(c, Icon.Download, lx, cy, 15f, blue)
                 ring(c, rx, cy, 7f, eased(live.id, live.percent), blue)
             }
+            is Live.Flashlight -> {
+                icon(c, Icon.Flashlight, lx, cy, 15f, yellow)
+                side(T.t("On"), yellow)
+            }
             is Live.Lesson -> {
                 icon(c, Icon.Book, lx, cy, 15f, cyan)
                 side(if (live.started(now)) Format.clock(live.endsAt - now) else Format.until(live.startsAt - now).removePrefix("in "), cyan)
@@ -1038,6 +1050,10 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                 val extra = Isle.extras[live.id.removePrefix("note:")]
                 if (!drawable(c, extra?.let { Isle.appIcon(it.pkg) }, lx, cy, 18f)) icon(c, Icon.Download, lx, cy, 16f, blue)
                 ring(c, rx, cy, 8f, eased(live.id, live.percent), blue)
+            }
+            is Live.Flashlight -> {
+                icon(c, Icon.Flashlight, lx, cy, 16f, yellow)
+                write(c, T.t("On"), rx + 8 * dp, cy + 5 * dp, 14f, yellow, bold = true, align = Paint.Align.RIGHT)
             }
             is Live.Lesson -> {
                 icon(c, Icon.Book, lx, cy, 16f, cyan)
@@ -1097,6 +1113,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
             is Live.Event -> icon(c, Icon.Calendar, cx, cy, 14f, red)
             is Live.Progress -> ring(c, cx, cy, 7f, eased(live.id, live.percent), blue)
             is Live.Lesson -> icon(c, Icon.Book, cx, cy, 14f, cyan)
+            is Live.Flashlight -> icon(c, Icon.Flashlight, cx, cy, 14f, yellow)
         }
         hits.add(Hit(RectF(l, t, l + s, t + s)) { Isle.island.open(live.id); Isle.changed() })
     }
@@ -1193,6 +1210,8 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                     }
                     is Pop.Airplane -> Quad(Icon.Plane, orange, T.t("Airplane mode"), if (p.on) T.t("On") else T.t("Off"))
                     is Pop.DoNotDisturb -> Quad(Icon.Moon, purple, T.t("Do Not Disturb"), if (p.on) T.t("On") else T.t("Off"))
+                    is Pop.Hotspot -> Quad(Icon.Hotspot, green, T.t("Hotspot"), if (p.on) T.t("On") else T.t("Off"))
+                    is Pop.PowerSaver -> Quad(Icon.Leaf, yellow, T.t("Power saving"), if (p.on) T.t("On") else T.t("Off"))
                     is Pop.Wifi -> Quad(Icon.Wifi, blue, p.name.ifEmpty { T.t("Wi-Fi") }, T.t("Connected"))
                     is Pop.Info -> Quad(null, white, p.text, "")
                     is Pop.Payment -> Quad(Icon.Check, green, T.t("Paid"), p.amount)
@@ -1481,6 +1500,23 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                     bar(c, l, r, box.bottom - pad - 4 * dp, (now - live.startsAt).toFloat() / total, cyan, 4f)
                 }
             }
+            is Live.Flashlight -> {
+                // A big switch: tap it to put the flashlight out (or on again).
+                val cy = t + 34 * dp
+                button(c, l + 30 * dp, cy, 60f, if (Isle.torchOn) yellow else dim, Icon.Flashlight, if (Isle.torchOn) Color.BLACK else white) {
+                    Controls.flashlight()
+                }
+                write(c, T.t("Flashlight"), l + 76 * dp, cy - 4 * dp, 18f, white, bold = true, max = r - l - 76 * dp)
+                write(c, if (Isle.torchOn) T.t("On") else T.t("Off"), l + 76 * dp, cy + 16 * dp, 13f, if (Isle.torchOn) yellow else grey, bold = true)
+                if (live.max > 1) {
+                    // Its strength, where the phone allows it.
+                    val sy = box.bottom - pad - 14 * dp
+                    icon(c, Icon.Brightness, l + 8 * dp, sy, 14f, grey)
+                    val bl = l + 26 * dp
+                    bar(c, bl, r, sy, (live.level - 1f) / (live.max - 1f), yellow, 8f)
+                    sliders.add(Slider(RectF(bl - 8 * dp, sy - 16 * dp, r + 8 * dp, sy + 16 * dp)) { Controls.torchStrength(it) })
+                }
+            }
             is Live.Progress -> {
                 val extra = Isle.extras[live.id.removePrefix("note:")]
                 if (!drawable(c, extra?.let { Isle.appIcon(it.pkg) }, l + 18 * dp, t + 18 * dp, 36f)) icon(c, Icon.Download, l + 18 * dp, t + 18 * dp, 28f, blue)
@@ -1724,6 +1760,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                 is Live.Event -> T.t("Meeting")
                 is Live.Progress -> T.t("Download")
                 is Live.Lesson -> T.t("Lesson")
+                is Live.Flashlight -> T.t("Flashlight")
             }
             Isle.island.openedFromCalendar -> T.t("Calendar")
             else -> null

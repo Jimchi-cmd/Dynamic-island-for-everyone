@@ -175,6 +175,11 @@ class Prefs(context: Context) {
         get() = flag("pop_screenshots", true)
         set(v) = set("pop_screenshots", v)
 
+    /** The flashlight on the island while it is on, with a button to switch it off. */
+    var flashlightLive: Boolean
+        get() = flag("flashlight_live", true)
+        set(v) = set("flashlight_live", v)
+
     /** Small plane and moon on the empty island while those are on. */
     var modeIcons: Boolean
         get() = flag("mode_icons", true)
