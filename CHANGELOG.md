@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **Animation** (phone: Look; computer: Settings → Look, or `islet look motion`): **Calm** (slower, never bounces), **Normal** or **Bouncy**.
+- Phone: swipe a notification up to put it away now, or down to open it.
+- Computer: a notification grows out of the pill with a small bounce, and goes back in gently, as on the phone.
+
+### Fixed
+- Phone: clear of the status bar, a second activity's circle (a download, say) sits right beside the pill in the camera's row, instead of under the status bar joined by a stretched neck.
+
 ## [0.11.6] - 2026-11-29
 
 ### Changed

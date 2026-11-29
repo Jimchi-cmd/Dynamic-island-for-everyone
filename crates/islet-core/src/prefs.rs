@@ -76,6 +76,8 @@ pub struct IslandPrefs {
     /// The island's outline, "pill" or "notch" (square at the
     /// top, as if it grew out of the screen's edge; see `SHAPES`).
     pub shape: String,
+    /// How the island moves: "calm", "normal" or "bouncy" (see `MOTIONS`).
+    pub motion: String,
     /// What the empty island shows (see `CLOCK_FACES`).
     pub clock_face: String,
     /// 12- or 24-hour times: "auto" (as the system's language has it),
@@ -287,6 +289,10 @@ pub fn style_body(style: &str, accent: [u8; 3]) -> ([u8; 3], f32, bool) {
 /// top of the screen, as if the island grew out of its edge.
 pub const SHAPES: [&str; 2] = ["pill", "notch"];
 
+/// How the island moves (`IslandPrefs::motion`): slower with no bounce,
+/// as designed, or with more bounce.
+pub const MOTIONS: [&str; 3] = ["calm", "normal", "bouncy"];
+
 /// What the empty island shows:
 /// - "time": 14:05
 /// - "date": Wed 4 · 14:05
@@ -338,6 +344,7 @@ impl Default for IslandPrefs {
             album_glow: true,
             visualizer: true,
             shape: "pill".into(),
+            motion: "normal".into(),
             clock_face: "time".into(),
             clock_hours: "auto".into(),
             language: "auto".into(),

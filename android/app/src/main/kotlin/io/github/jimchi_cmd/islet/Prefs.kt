@@ -112,6 +112,11 @@ class Prefs(context: Context) {
         get() = p.getString("idle_shows", null)?.takeIf { it in IDLE_SHOWS } ?: if (flag("idle_clock", true)) "both" else "none"
         set(v) = p.edit().putString("idle_shows", v).apply()
 
+    /** How the island moves: "calm", "normal" or "bouncy" (see islet.island.Motion). */
+    var motion: String
+        get() = p.getString("motion", null)?.takeIf { it in MOTIONS } ?: "normal"
+        set(v) = p.edit().putString("motion", v).apply()
+
     /** Whether the empty island shows anything beside the camera. */
     var idleClock: Boolean
         get() = idleShows != "none"
@@ -313,3 +318,6 @@ class Prefs(context: Context) {
 
 /** The empty island's choices (see `Prefs.idleShows`). */
 val IDLE_SHOWS = listOf("both", "split", "none")
+
+/** The island's animation styles (see `Prefs.motion`). */
+val MOTIONS = listOf("calm", "normal", "bouncy")

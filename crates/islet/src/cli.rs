@@ -119,6 +119,8 @@ Usage:
                                            tinted-glass
   islet look shape pill|notch              the outline; notch is square at the top and joins the
                                            top of the screen
+  islet look motion calm|normal|bouncy     how the island moves: slow with no bounce, as designed,
+                                           or with more bounce
   islet look tint <#rrggbb>|accent         the colour of the tinted styles (accent: the accent colour)
   islet look control-centre <layout>       classic, modules, sliders or dock
   islet look photo <file>|none             a photo (PNG or JPEG) behind Control Centre, or none;
@@ -369,6 +371,7 @@ pub fn run(args: &[String]) -> Option<Result<String, String>> {
         }),
         ["look", "style", name] => set_style(name),
         ["look", "shape", name] => set_choice(name, &islet_core::prefs::SHAPES, "shape", |p, v| p.shape = v),
+        ["look", "motion", name] => set_choice(name, &islet_core::prefs::MOTIONS, "motion", |p, v| p.motion = v),
         ["look", "control-centre", name] => {
             set_choice(name, &islet_core::prefs::CC_STYLES, "Control Centre", |p, v| p.cc_style = v)
         }

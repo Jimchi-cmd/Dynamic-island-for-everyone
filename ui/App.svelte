@@ -472,6 +472,7 @@
       | 'accent'
       | 'style'
       | 'shape'
+      | 'motion'
       | 'clock'
       | 'hours'
       | 'size'
@@ -1587,6 +1588,21 @@
               onchange={(v) => setLook('shape', v)}
             />
           </div>
+          <div class="net">
+            <span class="name">{tr("Animation")}</span>
+            <Picker
+              label={tr("Animation")}
+              value={islandPrefs?.motion ?? 'normal'}
+              disabled={!islandPrefs}
+              options={[
+                { value: 'calm', label: tr(N('Calm')) },
+                { value: 'normal', label: tr(N('Normal')) },
+                { value: 'bouncy', label: tr(N('Bouncy')) },
+              ]}
+              onchange={(v) => setLook('motion', v)}
+            />
+          </div>
+          <p class="muted small">{tr("How the island grows and shrinks: slow and smooth, as designed, or with more bounce.")}</p>
           <div class="net">
             <span class="name">{tr("Empty island shows")}</span>
             <Picker

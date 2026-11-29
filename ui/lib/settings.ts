@@ -280,6 +280,8 @@ export interface IslandPrefs {
   screenshotPreview: boolean;
   phone: boolean;
   shape: string;
+  /** How the island moves: "calm", "normal" or "bouncy". */
+  motion?: string;
   clockFace: string;
   /** "auto", "12" or "24". */
   clockHours: string;

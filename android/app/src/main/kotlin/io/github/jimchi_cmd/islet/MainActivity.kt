@@ -512,6 +512,18 @@ class MainActivity : AppCompatActivity() {
                 build()
             }
         })
+        val motions = listOf("calm" to T.t("Calm"), "normal" to T.t("Normal"), "bouncy" to T.t("Bouncy"))
+        look.add(kit.valueRow(
+            T.t("Animation"),
+            motions.firstOrNull { it.first == prefs.motion }?.second ?: T.t("Normal"),
+            T.t("How the island grows and shrinks: slow and smooth, as designed, or with more bounce."),
+        ) {
+            choose(T.t("Animation"), motions, prefs.motion) {
+                prefs.motion = it
+                changed()
+                build()
+            }
+        })
         look.add(kit.toggleRow(T.t("Network speed in the strip"), T.t("The strip from a tap on the empty island shows download speed instead of memory use."), prefs.stripNetwork) { prefs.stripNetwork = it; changed() })
         look.add(kit.toggleRow(T.t("Glowing rim"), T.t("A soft light round the island's edge."), prefs.ring) { prefs.ring = it; changed() })
         look.add(kit.toggleRow(T.t("Border in the album's colour while music plays"), null, prefs.albumBorder) { prefs.albumBorder = it; changed() })

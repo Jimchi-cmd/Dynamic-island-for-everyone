@@ -42,3 +42,32 @@ class Spring(var value: Double = 0.0, var stiffness: Double = 600.0, var damping
         return false
     }
 }
+
+/**
+ * How the island moves (a setting): Calm is slower and never bounces,
+ * Normal is as designed, Bouncy springs a little further past and back.
+ */
+enum class Motion {
+    Calm,
+    Normal,
+    Bouncy;
+
+    /** A spring's stiffness in this style. */
+    fun stiffness(s: Double): Double = when (this) {
+        Calm -> s * 0.6
+        Normal -> s
+        Bouncy -> s * 0.9
+    }
+
+    /** A spring's damping in this style. */
+    fun damping(d: Double): Double = when (this) {
+        Calm -> maxOf(d, 1.0)
+        Normal -> d
+        Bouncy -> (d * 0.78).coerceAtLeast(0.45)
+    }
+
+    companion object {
+        /** The style saved under `name` ("calm", "normal", "bouncy"); Normal for anything else. */
+        fun of(name: String?): Motion = entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: Normal
+    }
+}

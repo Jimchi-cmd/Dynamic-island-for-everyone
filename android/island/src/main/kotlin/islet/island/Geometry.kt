@@ -201,9 +201,12 @@ class Geometry(
 
     /** The second activity's round bubble, right of the pill. */
     fun bubble(pill: Box): Box {
-        val d = minOf(pill.h, idleHeight)
-        val x = minOf(pill.right + 6, screenWidth - 6 - d)
-        // Growing downward, the second activity waits beside the words, under the status bar.
-        return Box(x, if (popsDown) belowStatusBar else pill.y, d, d, d / 2)
+        // Clear of the status bar, a little smaller and closer, so it stays
+        // in the camera's row between the pill and the status bar's icons.
+        val d = if (popsDown) idleHeight * 0.86 else minOf(pill.h, idleHeight)
+        val gap = if (popsDown) 4 * k else 6.0
+        val x = minOf(pill.right + gap, screenWidth - 6 - d)
+        // Beside the pill's first row (the camera's), never under it.
+        return Box(x, pill.y + (minOf(pill.h, idleHeight) - d) / 2, d, d, d / 2)
     }
 }

@@ -19,6 +19,12 @@ From a terminal:
 islet look shape notch
 ```
 
+How the island moves: `calm` (slower, never bounces), `normal` or `bouncy`:
+
+```bash
+islet look motion bouncy
+```
+
 ```bash
 islet look clock date
 ```

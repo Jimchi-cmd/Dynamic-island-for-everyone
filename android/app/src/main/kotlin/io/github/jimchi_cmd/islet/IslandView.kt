@@ -34,6 +34,7 @@ import islet.island.CallRole
 import islet.island.Live
 import islet.island.Lists
 import islet.island.Lyrics
+import islet.island.Motion
 import islet.island.Pop
 import islet.island.Scene
 import islet.island.Spring
@@ -222,16 +223,21 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         // only a hint of a squeeze at the end.
         val bouncy = popCard(next)
         val leaving = !bouncy && popCard(shown)
-        morph.stiffness = when {
-            bouncy -> POP_STIFFNESS
-            leaving -> CLOSE_STIFFNESS
-            else -> 600.0
-        }
-        morph.damping = when {
-            bouncy -> POP_DAMPING
-            leaving -> CLOSE_DAMPING
-            else -> 0.9
-        }
+        val style = Motion.of(Isle.prefs.motion)
+        morph.stiffness = style.stiffness(
+            when {
+                bouncy -> POP_STIFFNESS
+                leaving -> CLOSE_STIFFNESS
+                else -> 600.0
+            },
+        )
+        morph.damping = style.damping(
+            when {
+                bouncy -> POP_DAMPING
+                leaving -> CLOSE_DAMPING
+                else -> 0.9
+            },
+        )
         morph.snap(0.0)
         morph.target = 1.0
         if (reducedMotion()) morph.snap(1.0)
@@ -574,6 +580,9 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
      */
     private fun neck(c: Canvas, sc: Scene?, pill: Box, weight: Float) {
         if (sc !is Scene.Compact || sc.second == null || weight <= 0.01f) return
+        // Clear of the status bar the circle sits close beside the pill on
+        // its own: a neck there cut through the pill's rim.
+        if (geometry.popsDown) return
         val bub = geometry.bubble(pill)
         val pr = (pill.right * dp).toFloat()
         val bl = (bub.x * dp).toFloat()
@@ -2217,7 +2226,11 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                 val dy = e2.rawY - downY
                 if (kotlin.math.hypot(dx, dy) < SWIPE * dp) return false
                 swiped = true
-                if (abs(dy) > abs(dx) && dy < 0) {
+                val popped = scene as? Scene.Popped
+                if (popped != null && abs(dy) > abs(dx)) {
+                    // A notification: up puts it away now, down opens it (as a tap does).
+                    if (dy < 0) Isle.island.dismissPop(Isle.now()) else openPop(popped.pop)
+                } else if (abs(dy) > abs(dx) && dy < 0) {
                     Isle.island.close(Isle.now())
                 } else if (abs(dx) > abs(dy) && !Isle.island.isOpen) {
                     Isle.island.cycle()
@@ -2249,17 +2262,20 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         Isle.changed()
     }
 
+    /** Open what a pop-up is about (a notification's app, a screenshot), and put the pop-up away. */
+    private fun openPop(p: Pop) {
+        when (p) {
+            is Pop.Note -> Isle.open(p.key)
+            is Pop.Screenshot -> Isle.start(Intent(Intent.ACTION_VIEW, Uri.parse(p.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            else -> Unit
+        }
+        Isle.island.dismissPop(Isle.now())
+    }
+
     private fun tapBackground() {
         val now = Isle.now()
         when (val s = scene) {
-            is Scene.Popped -> {
-                when (val p = s.pop) {
-                    is Pop.Note -> Isle.open(p.key)
-                    is Pop.Screenshot -> Isle.start(Intent(Intent.ACTION_VIEW, Uri.parse(p.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                    else -> Unit
-                }
-                Isle.island.dismissPop(now)
-            }
+            is Scene.Popped -> openPop(s.pop)
             // An open card stays open when tapped (only its buttons act):
             // swipe up, tap outside or press back to close it.
             is Scene.Expanded, Scene.Controls, Scene.Toggles, Scene.Calendar -> Unit

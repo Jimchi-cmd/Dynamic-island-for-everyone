@@ -18,7 +18,7 @@ use islet_core::island::{
 };
 use islet_core::limits::Limits;
 use islet_core::prefs::IslandPrefs;
-use islet_core::spring::{Animated, Spring};
+use islet_core::spring::{Animated, Motion, Spring};
 use islet_core::stopwatch::{Stopwatch, StopwatchCommand};
 use islet_core::timer::{Timer, TimerCommand, TimerEvent};
 use islet_render::elements::{Element, Icon};
@@ -48,6 +48,10 @@ pub const SAVER_TICK: Duration = Duration::from_secs(1);
 const BUBBLE_OFFSET: f64 = MINIMAL_CIRCLE / 2.0 + MINIMAL_GAP + MINIMAL_CIRCLE / 2.0;
 /// Merging back is quick and bounce-free.
 const BUBBLE_MERGE: Spring = Spring::new(0.32, 1.0);
+/// A notification arriving grows out of the pill with a small bounce (as
+/// on the phone); going, it is pulled back in gently.
+const NOTE_POP: Spring = Spring::new(0.50, 0.62);
+const NOTE_CLOSE: Spring = Spring::new(0.48, 0.86);
 /// Above this pill height the bubble is fully merged.
 const BUBBLE_MAX_H: f64 = 60.0;
 /// Expanded content never shows below this pill height…
@@ -388,6 +392,8 @@ pub struct App {
     /// The pointer just left a hovered island that showed its status
     /// strip: the strip fades as the pill shrinks back.
     strip_linger: bool,
+    /// The small island is showing a notification (to spring it in and out).
+    note_up: bool,
     /// Where on its display the island sits.
     placement: islet_core::geometry::Placement,
     /// The app in front, as the system names it ("" until it says).
@@ -505,6 +511,7 @@ impl App {
             streak: Default::default(),
             streak_dirty: false,
             strip_linger: false,
+            note_up: false,
             wifi_seen: false,
             front_app: String::new(),
             placement: Default::default(),
@@ -3092,6 +3099,7 @@ impl App {
     }
 
     fn set_targets(&mut self, (w, h, r): (f64, f64, f64), spring: Spring, t: f64) {
+        let spring = Motion::parse(&self.prefs.motion).tune(spring);
         // Opening, the width leads and the height follows (the pill stretches,
         // then drops into a card); closing, the height goes first.
         let opening = h > self.h.target() + 0.5;
@@ -3112,12 +3120,24 @@ impl App {
         }
     }
 
+    /// The spring for a notification coming onto the small island (a small
+    /// bounce) or leaving it (a gentle pull), or None if neither is happening.
+    fn note_spring(&mut self, to: Presentation, t: f64) -> Option<Spring> {
+        let up = to == Presentation::Compact && matches!(self.live(t).first(), Some(Live::Note(_)));
+        let was = std::mem::replace(&mut self.note_up, up);
+        match (was, up) {
+            (false, true) => Some(NOTE_POP),
+            (true, false) if !to.is_open() => Some(NOTE_CLOSE),
+            _ => None,
+        }
+    }
+
     /// Feed a signal to the state machine and retarget the springs.
     fn signal(&mut self, s: Signal, t: f64) -> bool {
         let from = self.island.presentation();
         let Some(to) = self.island.apply(s) else { return false };
         self.strip_linger = from == Presentation::Peek && to == Presentation::Idle;
-        let spring = spring_for(from, to);
+        let spring = self.note_spring(to, t).unwrap_or_else(|| spring_for(from, to));
         let start = self.bounds(t);
         let dims = self.target_dims(to, t);
         self.set_targets(dims, spring, t);
@@ -3133,7 +3153,7 @@ impl App {
         if self.reduce_motion {
             self.bubble.snap(bubble);
         } else if self.bubble.target() != bubble {
-            self.bubble.set_target(bubble, t, bubble_spring);
+            self.bubble.set_target(bubble, t, Motion::parse(&self.prefs.motion).tune(bubble_spring));
         }
         self.anim_region = start.union(&self.target_bounds());
         if !to.is_open() {
@@ -3167,9 +3187,10 @@ impl App {
         // media): glide to the new size.
         let p = self.island.presentation();
         let dims = self.target_dims(p, t);
+        let note = self.note_spring(p, t);
         if (self.w.target() - dims.0).abs() > 0.5 || (self.h.target() - dims.1).abs() > 0.5 {
             let start = self.bounds(t);
-            self.set_targets(dims, spring_for(p, p), t);
+            self.set_targets(dims, note.unwrap_or_else(|| spring_for(p, p)), t);
             if p.is_open() {
                 (self.open_w, self.open_h, _) = dims;
             }
@@ -6660,6 +6681,27 @@ mod tests {
             body: body.into(),
             reply: None,
         })
+    }
+
+    #[test]
+    fn a_notification_springs_out_of_the_pill_and_calm_does_not_bounce() {
+        // The widest the pill gets while a notification arrives, and its settled width.
+        let widest = |motion: &str| {
+            let mut app = App::new(Demo::None, false);
+            app.set_prefs(IslandPrefs { notifications: true, motion: motion.into(), ..IslandPrefs::default() });
+            app.report(note("Chat", "Amina", "See you at 5"), 1.0);
+            app.tick(1.0);
+            assert_eq!(app.presentation(), Compact);
+            let most = (0..200).map(|i| app.pill_rect(1.0 + i as f64 * 0.01).w).fold(0.0, f64::max);
+            (most, app.pill_rect(4.0).w)
+        };
+        let (most, end) = widest("normal");
+        assert!(most > end + 2.0, "a small bounce past its width: {most} vs {end}");
+        assert!(most < end * 1.12, "but small: {most} vs {end}");
+        let (bouncy, _) = widest("bouncy");
+        assert!(bouncy > most, "bouncy goes further: {bouncy} vs {most}");
+        let (calm, end) = widest("calm");
+        assert!(calm <= end + 0.01, "calm never goes past: {calm} vs {end}");
     }
 
     #[test]

@@ -57,6 +57,37 @@ impl Spring {
     }
 }
 
+/// How the island moves (a setting, `IslandPrefs::motion`): Calm is slower
+/// and never goes past, Normal is as designed, Bouncy springs further past
+/// and back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Motion {
+    Calm,
+    #[default]
+    Normal,
+    Bouncy,
+}
+
+impl Motion {
+    /// "calm", "normal" or "bouncy"; Normal for anything else.
+    pub fn parse(s: &str) -> Self {
+        match s.to_ascii_lowercase().as_str() {
+            "calm" => Self::Calm,
+            "bouncy" => Self::Bouncy,
+            _ => Self::Normal,
+        }
+    }
+
+    /// A spring as it moves in this style.
+    pub fn tune(self, s: Spring) -> Spring {
+        match self {
+            Self::Calm => Spring::new(s.response * 1.3, s.damping.max(1.0)),
+            Self::Normal => s,
+            Self::Bouncy => Spring::new(s.response * 1.05, (s.damping * 0.78).max(0.45)),
+        }
+    }
+}
+
 /// A single animated value driven by a spring.
 #[derive(Debug, Clone, Copy)]
 pub struct Animated {
@@ -175,5 +206,20 @@ mod tests {
         a.snap(10.0);
         assert!(a.is_settled(0.0));
         assert_eq!(a.value(0.0), 10.0);
+    }
+
+    #[test]
+    fn motion_styles_calm_normal_bouncy() {
+        // How far past the end each style goes, from 1 away to the target.
+        let past = |m: Motion| {
+            let s = m.tune(Spring::new(0.5, 0.62));
+            (0..400).map(|i| s.solve(1.0, 0.0, i as f64 * 0.005).0).fold(0.0, f64::min).abs()
+        };
+        assert!(past(Motion::Calm) < 1e-9, "calm never goes past");
+        assert!((0.03..0.15).contains(&past(Motion::Normal)), "{}", past(Motion::Normal));
+        assert!(past(Motion::Bouncy) > past(Motion::Normal) + 0.03 && past(Motion::Bouncy) < 0.3);
+        assert!(Motion::Calm.tune(Spring::new(0.5, 0.8)).response > 0.5, "calm is slower");
+        assert_eq!(Motion::parse("Bouncy"), Motion::Bouncy);
+        assert_eq!(Motion::parse("wobbly"), Motion::Normal);
     }
 }

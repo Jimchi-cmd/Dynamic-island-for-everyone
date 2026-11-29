@@ -174,4 +174,35 @@ class TouchTest {
         touch(v, 100 * dp, 120 * dp, 100 * dp, 40 * dp, 90)
         assertEquals(false, Isle.island.isOpen)
     }
+
+    @Test
+    fun a_notification_swiped_up_goes_and_swiped_down_opens() {
+        val v = view()
+        val pi = android.app.PendingIntent.getActivity(ctx, 0, android.content.Intent("test.OPEN_CHAT"), android.app.PendingIntent.FLAG_IMMUTABLE)
+        Isle.extras["k"] = NoteExtra("com.example.chat", pi, emptyList(), null)
+        fun popped(): Boolean = Isle.island.scene(Isle.now()) is Scene.Popped
+        fun pop() {
+            Isle.island.pop(islet.island.Pop.Note("k", "Chat", "Sam", "Hi", emptyList(), 1), Isle.now())
+            Isle.changed()
+            v.settle()
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(600))
+        }
+        val apps = org.robolectric.Shadows.shadowOf(ctx)
+        apps.clearNextStartedActivities()
+        // Up: gone at once, nothing opened.
+        pop()
+        assertTrue(popped())
+        touch(v, 205 * dp, 80 * dp, 205 * dp, 10 * dp, 90)
+        assertTrue("dismissed: ${Isle.island.scene(Isle.now())}", !popped())
+        assertEquals(null, apps.nextStartedActivity)
+        // Down: the chat opens, and the pop-up goes.
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(600))
+        pop()
+        touch(v, 205 * dp, 50 * dp, 205 * dp, 130 * dp, 90)
+        assertTrue(!popped())
+        assertEquals("test.OPEN_CHAT", apps.nextStartedActivity?.action)
+        assertEquals("not the island's own card", false, Isle.island.isOpen)
+        Isle.extras.remove("k")
+        Isle.onChange = null
+    }
 }

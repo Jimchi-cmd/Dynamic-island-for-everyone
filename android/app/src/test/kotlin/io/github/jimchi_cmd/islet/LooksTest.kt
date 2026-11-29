@@ -121,11 +121,14 @@ class LooksTest {
             }
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(16))
         }
-        assertTrue("shrinks from the card", going[0].h > idle.h + 20)
-        assertTrue("…into the pill", kotlin.math.abs(going.last().w - idle.w) < 1 && kotlin.math.abs(going.last().h - idle.h) < 1)
-        assertTrue("…squeezed at most a little", going.all { it.h >= idle.h * 0.94 && it.w >= idle.w * 0.94 })
-        assertTrue("…gently (still moving after 100 ms)", going[6].h > idle.h + 4)
-        assertTrue("…centred all the way", going.all { kotlin.math.abs(it.centerX - idle.centerX) < 0.5 })
+        // (The empty island's width follows its clock's text, so compare with where it ends.)
+        v.settle()
+        val home = v.drawnBox()!!
+        assertTrue("shrinks from the card", going[0].h > home.h + 20)
+        assertTrue("…into the pill: ${going.last()} vs $home", kotlin.math.abs(going.last().w - home.w) < 1 && kotlin.math.abs(going.last().h - home.h) < 1)
+        assertTrue("…squeezed at most a little", going.all { it.h >= home.h * 0.94 && it.w >= home.w * 0.94 })
+        assertTrue("…gently (still moving after 100 ms)", going[6].h > home.h + 4)
+        assertTrue("…centred all the way", going.all { kotlin.math.abs(it.centerX - home.centerX) < 0.5 })
         Isle.prefs.popsDown = false
         Isle.onChange = null
     }

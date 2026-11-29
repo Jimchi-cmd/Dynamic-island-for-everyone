@@ -410,8 +410,12 @@ class IslandTest {
         assertEquals(idle.h, compact.h, "one slim row: nothing pokes out under it")
         val sung = Geometry(411.0, cam, popsDown = true, lyricsRow = true).box(Scene.Compact(music, null))
         assertEquals(compact.h + Geometry.LYRICS_ROW, sung.h, "only the lyrics hang under it, while they show")
-        // A second activity waits beside the words, under the status bar.
-        assertEquals(down.belowStatusBar, down.bubble(compact).y)
+        // A second activity waits beside the pill, in the camera's row, not under it.
+        val second = down.bubble(compact)
+        assertEquals(compact.y + compact.h / 2, second.y + second.h / 2, 1e-9)
+        assertTrue(second.x > compact.right && second.x - compact.right <= 6, "close beside it: ${second.x} vs ${compact.right}")
+        assertTrue(second.h < compact.h, "a little smaller than the pill")
+        assertEquals(second.y, down.bubble(sung).y, 1e-9, "with lyrics too, beside the top row")
         // The empty island's clock keeps its room beside the camera (many phones
         // hide the status bar's own time round the camera), so it never sits over it.
         val clock = Geometry(411.0, cam, popsDown = true, idleClock = true).box(Scene.Idle)
@@ -472,5 +476,30 @@ class IslandTest {
         assertEquals(listOf(Todo("Buy milk", false), Todo("Essay maybe", true)), back)
         assertEquals("Buy milk", Lists.nextTodo(back))
         assertEquals(listOf("a", "b"), Lists.decode(Lists.encode(listOf(" a ", "", "b"))))
+    }
+
+    @Test
+    fun animation_styles_calm_normal_and_bouncy() {
+        // How far past the end a spring goes, from 0 to 1, in each style.
+        fun overshoot(m: Motion): Double {
+            val sp = Spring(0.0, m.stiffness(340.0), m.damping(0.66))
+            sp.target = 1.0
+            var most = 0.0
+            var t = 0.0
+            while (t < 3.0) {
+                sp.step(1.0 / 60)
+                most = maxOf(most, sp.value)
+                t += 1.0 / 60
+            }
+            assertEquals(1.0, sp.value, 1e-3, "settles in $m")
+            return most - 1
+        }
+        assertTrue(overshoot(Motion.Calm) < 0.001, "calm never goes past")
+        assertTrue(overshoot(Motion.Normal) in 0.03..0.10, "normal: a small bounce, ${overshoot(Motion.Normal)}")
+        assertTrue(overshoot(Motion.Bouncy) > overshoot(Motion.Normal) + 0.03, "bouncy: more")
+        assertTrue(overshoot(Motion.Bouncy) < 0.25, "but not silly")
+        assertEquals(Motion.Normal, Motion.of(null))
+        assertEquals(Motion.Bouncy, Motion.of("bouncy"))
+        assertEquals(Motion.Normal, Motion.of("wobbly"))
     }
 }
