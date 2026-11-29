@@ -115,6 +115,10 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         /** A notification's spring: softer and a little bouncy (about 6% past, then back). */
         const val POP_STIFFNESS = 340.0
         const val POP_DAMPING = 0.66
+
+        /** A notification going back into the pill: a gentle pull, a hint of a squeeze. */
+        const val CLOSE_STIFFNESS = 300.0
+        const val CLOSE_DAMPING = 0.8
         const val SWIPE = 36f
 
         /** Control Centre's background photo, in the app's own files. */
@@ -214,9 +218,20 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         to = geometry.box(next)
         // A card popping out of the pill (a notification) springs open with
         // a small bounce, as the island does; everything else glides.
+        // Going, it is pulled back up into the pill a little slower, with
+        // only a hint of a squeeze at the end.
         val bouncy = popCard(next)
-        morph.stiffness = if (bouncy) POP_STIFFNESS else 600.0
-        morph.damping = if (bouncy) POP_DAMPING else 0.9
+        val leaving = !bouncy && popCard(shown)
+        morph.stiffness = when {
+            bouncy -> POP_STIFFNESS
+            leaving -> CLOSE_STIFFNESS
+            else -> 600.0
+        }
+        morph.damping = when {
+            bouncy -> POP_DAMPING
+            leaving -> CLOSE_DAMPING
+            else -> 0.9
+        }
         morph.snap(0.0)
         morph.target = 1.0
         if (reducedMotion()) morph.snap(1.0)
@@ -518,8 +533,11 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         c.clipPath(clip)
         val area = RectF(l, t, r, b)
         // (The layers use `area`: drawing a scene reuses `rect` for its own shapes.)
-        if (old != null && p < 1f) {
-            c.saveLayerAlpha(area, ((1f - p) * 255).toInt())
+        // A notification going: its words are gone by halfway, before the pill's own come in.
+        val handOff = old != null && popCard(old) && !popCard(shown)
+        val oldAlpha = (1f - p) * if (handOff) (1f - grown / 0.5f).coerceIn(0f, 1f) else 1f
+        if (old != null && oldAlpha > 0.004f) {
+            c.saveLayerAlpha(area, (oldAlpha * 255).toInt())
             drawFitted(c, old, area)
             c.restore()
             // Only the new scene's buttons take taps.
@@ -529,7 +547,14 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         // A card closing into the small pill hands over as the outline shrinks,
         // not only as time passes, so the pill's contents are there in time.
         fun isCard(sc: Scene?) = sc is Scene.Expanded || sc == Scene.Controls || sc == Scene.Toggles || sc == Scene.Calendar
-        val pNew = if (isCard(old) && !isCard(shown)) maxOf(p, grown) else p
+        val pNew = when {
+            isCard(old) && !isCard(shown) -> maxOf(p, grown)
+            // A notification going: the pill's own words wait until the
+            // outline is nearly the pill again, instead of sitting over the
+            // notification's.
+            handOff -> minOf(p, ((grown - 0.6f) / 0.35f).coerceIn(0f, 1f))
+            else -> p
+        }
         // An offscreen layer only while fading: drawing straight is much cheaper.
         if (pNew < 1f) c.saveLayerAlpha(area, (pNew * 255).toInt()) else c.save()
         drawFitted(c, shown, area)

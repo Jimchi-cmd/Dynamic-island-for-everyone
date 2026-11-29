@@ -107,7 +107,25 @@ class LooksTest {
         assertTrue("never wider than the screen", boxes.all { it.x >= 0 && it.right <= dm.widthPixels / dm.density })
         // …and ends up against the camera's pill.
         assertTrue("up against the pill: ${card.y} vs ${idle.bottom}", card.y < idle.bottom)
+        // Going, it is pulled back up into the pill.
         Isle.island.dismissPop(Isle.now())
+        v.update()
+        val going = mutableListOf<islet.island.Box>()
+        for (i in 0 until 45) {
+            val bmp = Bitmap.createBitmap(dm.widthPixels, (150 * dm.density).toInt(), Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(0xff2b2b33.toInt())
+            v.draw(Canvas(bmp))
+            going += v.drawnBox()!!
+            if (dir != null && i % 3 == 0) {
+                File(dir, "note-close-%02d.png".format(i)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(16))
+        }
+        assertTrue("shrinks from the card", going[0].h > idle.h + 20)
+        assertTrue("…into the pill", kotlin.math.abs(going.last().w - idle.w) < 1 && kotlin.math.abs(going.last().h - idle.h) < 1)
+        assertTrue("…squeezed at most a little", going.all { it.h >= idle.h * 0.94 && it.w >= idle.w * 0.94 })
+        assertTrue("…gently (still moving after 100 ms)", going[6].h > idle.h + 4)
+        assertTrue("…centred all the way", going.all { kotlin.math.abs(it.centerX - idle.centerX) < 0.5 })
         Isle.prefs.popsDown = false
         Isle.onChange = null
     }
