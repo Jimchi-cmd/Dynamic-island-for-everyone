@@ -111,6 +111,10 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
 
         /** How long the old and new contents cross-fade (ms). */
         const val CROSS_MS = 260L
+
+        /** A notification's spring: softer and a little bouncy (about 6% past, then back). */
+        const val POP_STIFFNESS = 340.0
+        const val POP_DAMPING = 0.66
         const val SWIPE = 36f
 
         /** Control Centre's background photo, in the app's own files. */
@@ -208,6 +212,11 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         scene = next
         from = current
         to = geometry.box(next)
+        // A card popping out of the pill (a notification) springs open with
+        // a small bounce, as the island does; everything else glides.
+        val bouncy = popCard(next)
+        morph.stiffness = if (bouncy) POP_STIFFNESS else 600.0
+        morph.damping = if (bouncy) POP_DAMPING else 0.9
         morph.snap(0.0)
         morph.target = 1.0
         if (reducedMotion()) morph.snap(1.0)
@@ -238,6 +247,10 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         if (s is Scene.Compact && s.second != null) it.union(geometry.bubble(it)) else it
     }
 
+    /** A card-sized pop-up (a notification, a screenshot, a timer, a device) that grows out of the pill. */
+    private fun popCard(s: Scene): Boolean =
+        s is Scene.Popped && (s.pop is Pop.Note || s.pop is Pop.Screenshot || s.pop is Pop.TimerDone || s.pop is Pop.Bluetooth)
+
     /** Same size and kind: only the numbers in it changed. */
     private fun sameShape(a: Scene, b: Scene): Boolean = when {
         a is Scene.Compact && b is Scene.Compact -> a.live.id == b.live.id && (a.second?.id == b.second?.id)
@@ -261,7 +274,9 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         // Opening, the width leads and the height follows (the pill
         // stretches, then drops into a card); closing, the height goes first.
         val v = morph.value
-        val ahead = if (v < 1) 1 - (1 - v).pow(1.6) else v
+        // Past the end (the bounce), the width overshoots only a little,
+        // so a card nearly the screen's width stays on screen.
+        val ahead = if (v < 1) 1 - (1 - v).pow(1.6) else 1 + (v - 1) * 0.3
         val behind = if (v < 1) v.pow(1.3) else v
         val (across, down) = if (t.h >= f.h) ahead to behind else behind to ahead
         return Box(
@@ -288,6 +303,23 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         val card = s is Scene.Expanded || s == Scene.Controls || s == Scene.Toggles || s == Scene.Calendar
         if (own == null || (abs(own.width() - area.width()) < 1f && abs(own.height() - area.height()) < 1f)) {
             drawScene(c, s, area)
+            return
+        }
+        if (popCard(s) && area.width() < own.width() * 1.2f) {
+            // A notification growing out of the pill: its words grow with
+            // the outline from the top middle, and come in once it is
+            // about half open.
+            val k = (area.width() / own.width()).coerceIn(0.5f, 1.05f)
+            val shown = ((area.height() / own.height() - 0.35f) / 0.4f).coerceIn(0f, 1f)
+            if (shown <= 0f) return
+            val layer = c.saveLayerAlpha(area, (shown * shown * (3 - 2 * shown) * 255).toInt())
+            c.translate(area.centerX(), area.top)
+            c.scale(k, k)
+            c.translate(-own.centerX(), -own.top)
+            drawScene(c, s, own)
+            c.restoreToCount(layer)
+            hits.clear()
+            sliders.clear()
             return
         }
         if (!card) {

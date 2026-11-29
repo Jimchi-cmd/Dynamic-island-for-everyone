@@ -131,7 +131,7 @@ class Geometry(
         is Pop.Note, is Pop.Screenshot, is Pop.TimerDone, is Pop.Bluetooth -> {
             val h = if (pop is Pop.Note) (if (pop.actions.isEmpty()) 82.0 else 112.0) else 78.0
             val w = if (pop is Pop.Note) cardWidth - 8 else cardWidth - 12
-            centered(w, h, if (pop is Pop.Note) 36.0 * k else 34.0 * k).copy(y = belowStatusBar)
+            centered(w, h, if (pop is Pop.Note) 36.0 * k else 34.0 * k).copy(y = popTop)
         }
         is Pop.Level -> centered(dropWidth, idleHeight + DROP_LEVEL * k, idleHeight / 2)
         else -> centered(dropWidth, idleHeight + DROP_ROWS * k, idleHeight / 2)
@@ -145,6 +145,13 @@ class Geometry(
 
     /** Just under the camera's pill, which is about where the status bar ends. */
     val belowStatusBar get() = top + idleHeight + 4 * k
+
+    /**
+     * Where a dropped card (a notification) starts: at the camera pill's
+     * lower edge, so it reads as growing out of the pill, only a few dp
+     * over the end of the status bar.
+     */
+    val popTop get() = top + idleHeight - 6 * k
 
     /**
      * The band an open activity card leaves empty beside the camera (dp): the

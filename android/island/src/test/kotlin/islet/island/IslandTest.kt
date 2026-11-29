@@ -397,9 +397,10 @@ class IslandTest {
         assertTrue(small.h > idle.h + 30, "taller, for the words under the camera")
         val level = down.box(Scene.Popped(Pop.Level(Pop.LevelKind.Volume, 0.5f)))
         assertTrue(level.w == small.w && level.h > idle.h && level.h < small.h)
-        // Cards (a notification) open under the status bar, not over it.
+        // Cards (a notification) grow out of the camera pill's lower edge, under the camera.
         val note = down.box(Scene.Popped(Pop.Note("k", "Chat", "Sam", "Hi", emptyList(), 1)))
-        assertTrue(note.y >= idle.bottom, "below the camera's pill: ${note.y} vs ${idle.bottom}")
+        assertTrue(note.y >= cam.centerY + cam.height / 2, "under the camera: ${note.y}")
+        assertTrue(note.y < down.belowStatusBar && note.y > idle.y, "up against the pill: ${note.y} vs ${idle.bottom}")
         assertTrue(note.w > 300)
         assertEquals(side.box(Scene.Popped(Pop.Note("k", "Chat", "Sam", "Hi", emptyList(), 1))).h, note.h)
         // The small island too: narrow round the camera, its words in a row under it.

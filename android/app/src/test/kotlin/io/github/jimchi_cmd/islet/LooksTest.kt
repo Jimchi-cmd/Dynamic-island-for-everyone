@@ -73,6 +73,46 @@ class LooksTest {
     }
 
     @Test
+    fun a_notification_grows_out_of_the_pill_with_a_small_bounce() {
+        val v = fresh()
+        Isle.prefs.popsDown = true
+        v.update()
+        v.settle()
+        val idle = v.drawnBox()!!
+        Isle.island.pop(Pop.Note("k", "Snapchat", "Sam", "Updating messages…", emptyList(), 1), Isle.now())
+        v.update()
+        val dir = System.getenv("ISLET_SHOTS")
+        val dm = ctx.resources.displayMetrics
+        val boxes = mutableListOf<islet.island.Box>()
+        // 16 ms frames, as the screen draws them.
+        for (i in 0 until 45) {
+            val bmp = Bitmap.createBitmap(dm.widthPixels, (150 * dm.density).toInt(), Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(0xff2b2b33.toInt())
+            v.draw(Canvas(bmp))
+            boxes += v.drawnBox()!!
+            if (dir != null && i % 3 == 0) {
+                File(dir).mkdirs()
+                File(dir, "note-pop-%02d.png".format(i)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(16))
+        }
+        v.settle()
+        val card = v.drawnBox()!!
+        // It starts as the pill, centred on the camera…
+        assertTrue("from the pill: ${boxes[0]} vs $idle", kotlin.math.abs(boxes[0].w - idle.w) < 40)
+        assertTrue("…and every frame stays centred", boxes.all { kotlin.math.abs(it.centerX - idle.centerX) < 0.5 })
+        // …goes a little past its size and comes back (the bounce)…
+        val tallest = boxes.maxOf { it.h }
+        assertTrue("a bounce: $tallest vs ${card.h}", tallest > card.h + 1 && tallest < card.h * 1.12)
+        assertTrue("never wider than the screen", boxes.all { it.x >= 0 && it.right <= dm.widthPixels / dm.density })
+        // …and ends up against the camera's pill.
+        assertTrue("up against the pill: ${card.y} vs ${idle.bottom}", card.y < idle.bottom)
+        Isle.island.dismissPop(Isle.now())
+        Isle.prefs.popsDown = false
+        Isle.onChange = null
+    }
+
+    @Test
     fun pop_ups_both_ways() {
         // Set ISLET_SHOTS to a folder to save each pop-up sideways and grown downward.
         val dir = System.getenv("ISLET_SHOTS") ?: return

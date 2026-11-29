@@ -4,6 +4,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+- Phone: a notification sits higher, up against the camera's pill, and grows out of the pill: it stretches, drops into the card, goes a little past its size and settles back, its words growing in with it.
+
 ## [0.11.5] - 2026-11-29
 
 ### Added
