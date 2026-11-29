@@ -406,9 +406,9 @@ class IslandTest {
         val compact = down.box(Scene.Compact(music, null))
         assertTrue(compact.w < side.box(Scene.Compact(music, null)).w && compact.w <= 160, "narrow: ${compact.w}")
         assertEquals(idle.y, compact.y)
-        assertEquals(idle.h + Geometry.DROP_TEXT, compact.h)
+        assertEquals(idle.h, compact.h, "one slim row: nothing pokes out under it")
         val sung = Geometry(411.0, cam, popsDown = true, lyricsRow = true).box(Scene.Compact(music, null))
-        assertEquals(compact.h + Geometry.LYRICS_ROW, sung.h, "the lyrics under the words")
+        assertEquals(compact.h + Geometry.LYRICS_ROW, sung.h, "only the lyrics hang under it, while they show")
         // A second activity waits beside the words, under the status bar.
         assertEquals(down.belowStatusBar, down.bubble(compact).y)
         // The empty island's clock keeps its room beside the camera (many phones

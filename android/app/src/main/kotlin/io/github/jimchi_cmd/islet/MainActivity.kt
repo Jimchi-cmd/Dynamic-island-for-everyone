@@ -500,7 +500,18 @@ class MainActivity : AppCompatActivity() {
             }
         })
         look.add(kit.toggleRow(T.t("Show the empty island"), T.t("The black pill round the camera when nothing is going on."), prefs.showEmpty) { prefs.showEmpty = it; changed() })
-        look.add(kit.toggleRow(T.t("Time on the empty island"), T.t("The time left of the camera and the battery right of it, when nothing is playing."), prefs.idleClock) { prefs.idleClock = it; changed() })
+        val idle = listOf("both" to T.t("Time and battery"), "split" to T.t("Time only"), "none" to T.t("Nothing"))
+        look.add(kit.valueRow(
+            T.t("On the empty island"),
+            idle.firstOrNull { it.first == prefs.idleShows }?.second ?: T.t("Time and battery"),
+            T.t("Beside the camera when nothing is playing: the time and the battery, the hours and minutes either side, or nothing."),
+        ) {
+            choose(T.t("On the empty island"), idle, prefs.idleShows) {
+                prefs.idleShows = it
+                changed()
+                build()
+            }
+        })
         look.add(kit.toggleRow(T.t("Network speed in the strip"), T.t("The strip from a tap on the empty island shows download speed instead of memory use."), prefs.stripNetwork) { prefs.stripNetwork = it; changed() })
         look.add(kit.toggleRow(T.t("Glowing rim"), T.t("A soft light round the island's edge."), prefs.ring) { prefs.ring = it; changed() })
         look.add(kit.toggleRow(T.t("Border in the album's colour while music plays"), null, prefs.albumBorder) { prefs.albumBorder = it; changed() })

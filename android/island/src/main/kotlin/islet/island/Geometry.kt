@@ -102,9 +102,9 @@ class Geometry(
         // The time left of the camera and the battery right of it, never over it.
         Scene.Idle -> centered(if (idleClock) clockWidth else idleWidth, idleHeight, idleHeight / 2)
         is Scene.Compact -> if (popsDown) {
-            // Narrow round the camera (an icon each side), its words in a row under the status bar.
-            val rows = DROP_TEXT + if (lyricsRow && scene.live is Live.Music) LYRICS_ROW else 0.0
-            centered(compactDropWidth, idleHeight + rows * k, 22.0 * k)
+            // One slim row round the camera (an icon each side), the lyrics under it while they show.
+            val rows = if (lyricsRow && scene.live is Live.Music) LYRICS_ROW else 0.0
+            centered(compactDropWidth, idleHeight + rows * k, if (rows > 0) 22.0 * k else idleHeight / 2)
         } else if (lyricsRow && scene.live is Live.Music) {
             centered(idleWidth + 2 * wing + 60 * k, idleHeight + LYRICS_ROW * k, idleHeight / 2)
         } else {
@@ -188,9 +188,8 @@ class Geometry(
         const val CLOCK_GAP = 8.0
         const val CLOCK_PAD = 13.0
 
-        /** The small island growing downward: its width, and its row of words under the camera (dp). */
-        const val COMPACT_DROP_WIDTH = 140.0
-        const val DROP_TEXT = 28.0
+        /** The small island clear of the status bar: its width round the camera (dp). */
+        const val COMPACT_DROP_WIDTH = 150.0
     }
 
     /** The second activity's round bubble, right of the pill. */

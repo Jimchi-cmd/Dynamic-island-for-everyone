@@ -760,6 +760,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
      * minute) or the battery with its charging bolt.
      */
     fun idleContentDp(): Double {
+        if (Isle.prefs.idleShows == "split") return (measure("88", 15f, true) / dp).toDouble()
         val time = idleTime(Isle.now()).replace(Regex("[0-9]"), "8")
         val clock = measure(time, 14f, true) / dp
         val battery = if (Isle.charging) 41f else 29f
@@ -806,6 +807,13 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
             val pad = (Geometry.CLOCK_PAD * dp).toFloat()
             val leftMid = (box.left + pad + box.centerX() - gap) / 2
             val rightMid = (box.centerX() + gap + box.right - pad) / 2
+            if (p.idleShows == "split") {
+                // Hours left of the camera, minutes right of it.
+                val time = shortTime(Isle.now())
+                write(c, time.substringBefore(':'), leftMid, cy + 5.5f * dp, 15f, white, bold = true, align = Paint.Align.CENTER)
+                write(c, time.substringAfter(':'), rightMid, cy + 5.5f * dp, 15f, white, bold = true, align = Paint.Align.CENTER)
+                return
+            }
             write(c, idleTime(Isle.now()), leftMid, cy + 5 * dp, 14f, white, bold = true, align = Paint.Align.CENTER)
             val dots = p.privacyDots && (Isle.cameraOn || Isle.micOn)
             val modes = p.modeIcons && (Isle.airplane || Isle.dnd)
@@ -859,9 +867,9 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
     // ---- Compact ------------------------------------------------------------------------
 
     /**
-     * The small island growing downward (clear of the status bar): an icon
-     * left of the camera and the playing bars or a ring right of it, the
-     * words in a row under the status bar, and the lyrics under them.
+     * The small island clear of the status bar: one slim row round the
+     * camera, an icon left of it and the bars, a ring or a short time right
+     * of it, and the lyrics under it only while they are on and found.
      */
     private fun drawCompactDropped(c: Canvas, live: Live, whole: RectF) {
         // The island itself (a second activity's bubble may sit beside it).
@@ -869,54 +877,50 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         val h = (geometry.idleHeight * dp).toFloat()
         val cy = box.top + h / 2
         val lx = box.left + h * 0.55f
-        val rx = box.right - h * 0.55f
+        val rx = box.right - h * 0.5f
         val now = Isle.now()
-        val row = (Geometry.DROP_TEXT * dp).toFloat()
-        val ty = box.top + h + row / 2 + 4 * dp
-        val max = box.width() - 24 * dp
-        fun words(text: String, colour: Int) = write(c, text, box.centerX(), ty, 13f, colour, bold = true, max = max, align = Paint.Align.CENTER)
+        // Room right of the camera for a short time or distance.
+        val room = rx - (box.centerX() + ((geometry.cameraHalf + Geometry.CLOCK_GAP) * dp).toFloat())
+        fun side(text: String, colour: Int) = write(c, text, rx + 4 * dp, cy + 4.5f * dp, 12.5f, colour, bold = true, max = room, align = Paint.Align.RIGHT)
         when (live) {
             is Live.Music -> {
                 if (!bitmap(c, Isle.art, lx - 10 * dp, cy - 10 * dp, 20f, 5f) && !drawable(c, Isle.playerIcon, lx, cy, 18f)) icon(c, Icon.Music, lx, cy, 15f, white)
                 bars(c, rx + 4 * dp, cy, 14f, Isle.artColor?.let { it or 0xff000000.toInt() } ?: white, live.playing)
-                words(live.title, white)
-                if (box.height() > h + row + 8 * dp) lyricsRow(c, box, box.top + h + row)
+                if (box.height() > h + 8 * dp) lyricsRow(c, box, box.top + h)
             }
             is Live.Call -> {
                 icon(c, Icon.Phone, lx, cy, 14f, green)
-                bars(c, rx + 4 * dp, cy, 14f, green, true)
-                words(if (live.since > 0) Format.elapsed(now - live.since) else live.name, green)
+                if (live.since > 0) side(Format.elapsed(now - live.since), green) else bars(c, rx + 4 * dp, cy, 14f, green, true)
             }
             is Live.Navigation -> {
                 val extra = Isle.extras[live.id.removePrefix("note:")]
                 if (!drawable(c, extra?.icon, lx, cy, 18f)) icon(c, Icon.Arrow, lx, cy, 15f, green)
-                words(live.title, green)
+                side(live.title, green)
             }
             is Live.Timer -> {
                 icon(c, Icon.Timer, lx, cy, 15f, orange)
-                words(Format.clock(live.left(now)), orange)
+                side(Format.clock(live.left(now)), orange)
             }
             is Live.Countdown -> {
                 icon(c, Icon.Timer, lx, cy, 15f, orange)
-                words(Format.clock(live.endsAt - now), orange)
+                side(Format.clock(live.endsAt - now), orange)
             }
             is Live.Stopwatch -> {
                 icon(c, Icon.Stopwatch, lx, cy, 15f, orange)
-                words(Format.elapsed(live.elapsed(now)), orange)
+                side(Format.elapsed(live.elapsed(now)), orange)
             }
             is Live.Event -> {
                 icon(c, Icon.Calendar, lx, cy, 14f, red)
-                words(Format.until(live.startsAt - now), white)
+                side(Format.until(live.startsAt - now).removePrefix("in "), white)
             }
             is Live.Progress -> {
                 val extra = Isle.extras[live.id.removePrefix("note:")]
                 if (!drawable(c, extra?.let { Isle.appIcon(it.pkg) }, lx, cy, 16f)) icon(c, Icon.Download, lx, cy, 15f, blue)
                 ring(c, rx, cy, 7f, eased(live.id, live.percent), blue)
-                words(if (live.percent >= 0) "${live.percent}%" else live.title, blue)
             }
             is Live.Lesson -> {
                 icon(c, Icon.Book, lx, cy, 15f, cyan)
-                words(if (live.started(now)) Format.clock(live.endsAt - now) else Format.until(live.startsAt - now), cyan)
+                side(if (live.started(now)) Format.clock(live.endsAt - now) else Format.until(live.startsAt - now).removePrefix("in "), cyan)
             }
         }
     }

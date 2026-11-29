@@ -103,9 +103,21 @@ class Prefs(context: Context) {
         set(v) = p.edit().putString("tint", v).apply()
 
     /** The empty island shows the time and the battery beside the camera. */
+    /**
+     * What the empty island shows beside the camera: "both" (the time left
+     * and the battery right), "split" (hours left, minutes right) or "none".
+     * Follows the old on/off switch until it is chosen.
+     */
+    var idleShows: String
+        get() = p.getString("idle_shows", null)?.takeIf { it in IDLE_SHOWS } ?: if (flag("idle_clock", true)) "both" else "none"
+        set(v) = p.edit().putString("idle_shows", v).apply()
+
+    /** Whether the empty island shows anything beside the camera. */
     var idleClock: Boolean
-        get() = flag("idle_clock", true)
-        set(v) = set("idle_clock", v)
+        get() = idleShows != "none"
+        set(v) {
+            idleShows = if (v) "both" else "none"
+        }
 
     /** A soft glowing rim round the island. */
     var ring: Boolean
@@ -298,3 +310,6 @@ class Prefs(context: Context) {
 
     fun unlisten(l: SharedPreferences.OnSharedPreferenceChangeListener) = p.unregisterOnSharedPreferenceChangeListener(l)
 }
+
+/** The empty island's choices (see `Prefs.idleShows`). */
+val IDLE_SHOWS = listOf("both", "split", "none")

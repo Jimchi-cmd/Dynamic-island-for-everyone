@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- Phone: **On the empty island** (Look) chooses what sits beside the camera when nothing is playing: **Time and battery** (as before), **Time only** (the hours left of the camera, the minutes right of it) or **Nothing**. It replaces the "Time on the empty island" switch; switched off, it becomes Nothing.
+
+### Changed
+- Phone: clear of the status bar, the small island is one slim row round the camera again: the cover or an icon on one side, the bars, a ring or a short time (a timer, a call, the next turn) on the other. The song's name no longer hangs underneath; only the lyrics do, while they are on and found.
+
 ## [0.11.4] - 2026-11-28
 
 ### Fixed

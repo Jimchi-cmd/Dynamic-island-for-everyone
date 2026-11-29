@@ -10,6 +10,8 @@ import islet.island.Pop
 import islet.island.Scene
 import islet.island.Weather
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -135,6 +137,11 @@ class LooksTest {
         Isle.charging = true
         shot("down-idle-charging")
         Isle.charging = false
+        p.idleShows = "split"
+        shot("down-idle-split")
+        p.idleShows = "none"
+        shot("down-idle-none")
+        p.idleShows = "both"
         p.lyrics = true
         Isle.artColor = 0xffe24070.toInt()
         Isle.island.put(Live.Music("Midnight Drive", "The Example Band", "Player", true, 215_000, 46_000, SystemClock.elapsedRealtime()))
@@ -163,6 +170,37 @@ class LooksTest {
         File(dir, "small-control-centre.png").outputStream().use { tall.compress(Bitmap.CompressFormat.PNG, 100, it) }
         Isle.island.close(0)
         p.size = islet.island.IslandSize.Medium
+        Isle.onChange = null
+    }
+
+    @Test
+    fun the_empty_island_shows_the_time_and_battery_the_time_split_or_nothing() {
+        // Someone who had the old switch off gets "nothing"; on, "time and battery".
+        val store = ctx.getSharedPreferences("island", android.content.Context.MODE_PRIVATE)
+        store.edit().remove("idle_shows").putBoolean("idle_clock", false).commit()
+        assertEquals("none", Prefs(ctx).idleShows)
+        assertFalse(Prefs(ctx).idleClock)
+        store.edit().remove("idle_shows").putBoolean("idle_clock", true).commit()
+        assertEquals("both", Prefs(ctx).idleShows)
+        val v = fresh()
+        val p = Isle.prefs
+        p.idleShows = "split"
+        assertTrue(p.idleClock)
+        v.update()
+        v.settle()
+        // Split: as wide as two digits each side, narrower than time and battery.
+        val split = v.drawnBox()!!.w
+        p.idleShows = "both"
+        v.update()
+        v.settle()
+        val both = v.drawnBox()!!.w
+        p.idleShows = "none"
+        v.update()
+        v.settle()
+        val none = v.drawnBox()!!.w
+        assertTrue("split $split < both $both", split < both)
+        assertTrue("nothing $none <= split $split", none <= split)
+        p.idleShows = "both"
         Isle.onChange = null
     }
 
