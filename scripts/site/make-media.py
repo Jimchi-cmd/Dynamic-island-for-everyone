@@ -39,7 +39,7 @@ PICTURES = [
     ("pill-copied", os.path.join(LAPTOP, "promo-laptop-together"), 395),
 ]
 # Each reel, and the moment its poster shows (a full caption over the island).
-REELS = {"styles": 12.5, "together": 10.5, "new-phone": 10.5, "languages": 7.5}
+REELS = {"styles": 12.5, "together": 10.5, "phone-012": 15.8, "languages": 7.5}
 
 
 def frame(folder, i):
@@ -68,6 +68,32 @@ def small_island(out):
         img.alpha_composite(p, ((w - p.width) // 2, y))
         y += p.height + 110
     img.save(os.path.join(out, "small-island.webp"), "WEBP", quality=88, method=6)
+
+
+def new_picture(out):
+    """What's new in 0.12, from the phone's frames: the flashlight card, a new song, the hotspot."""
+    folder = os.path.join(PHONE, "phone-012")
+
+    def cut(i):
+        im = frame(folder, i)
+        return im.crop(im.getbbox())
+
+    torch, song, hotspot = cut(400), cut(126), cut(225)
+    w, h = 760, 520
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    torch.thumbnail((260, 470), Image.LANCZOS)
+    img.alpha_composite(torch, (40, (h - torch.height) // 2))
+    right = 40 + torch.width + 36
+    song.thumbnail((w - right - 24, 120), Image.LANCZOS)
+    hotspot.thumbnail((w - right - 24, 130), Image.LANCZOS)
+    gap = 40
+    top = (h - song.height - hotspot.height - gap) // 2
+    img.alpha_composite(song, (right, top))
+    img.alpha_composite(hotspot, (right + (w - right - 24 - hotspot.width) // 2, top + song.height + gap))
+    # Trimmed close round them, so they show big in their card.
+    b = img.getbbox()
+    img = img.crop((b[0] - 12, b[1] - 12, b[2] + 12, b[3] + 12))
+    img.save(os.path.join(out, "new.webp"), "WEBP", quality=88, method=6)
 
 
 def icon(size):
@@ -166,8 +192,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--reels", required=True, help="the folder make-reels.py --new wrote to")
     ap.add_argument("--out", default=os.path.join(ROOT, "site", "media"))
+    ap.add_argument("--only", help="make only these, comma-separated: new, or a reel's name (others are kept)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    if a.only:
+        for name in a.only.split(","):
+            if name == "new":
+                new_picture(a.out)
+            else:
+                reel(name, REELS[name], a.reels, a.out)
+        return 0
+    new_picture(a.out)
     for name, folder, i in PICTURES:
         picture(name, folder, i, a.out)
     small_island(a.out)

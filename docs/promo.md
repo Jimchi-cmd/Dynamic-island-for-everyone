@@ -54,6 +54,18 @@ cd android && ISLET_PROMO=new-phone gradle :app:testDebugUnitTest --tests '*Prom
 python3 scripts/promo/make-reels.py --new --out promo-videos [--song your-song.mp3]
 ```
 
+`phone-012` shows 0.12: a notification springing out of the island and swiped away, the new-song pop-up, the hotspot and power saving, the flashlight card with its beam, and the bouncy animation:
+
+```bash
+cd android && ISLET_PROMO=phone-012 gradle :app:testDebugUnitTest --tests '*PromoFrames*' --rerun
+```
+
+```bash
+python3 scripts/promo/make-reels.py --only phone-012 --out promo-videos
+```
+
+Then `python3 scripts/site/make-media.py --reels promo-videos --only new,phone-012` puts its clip and the "New" picture on the website.
+
 Give `ISLET_PROMO_DIR` a full path: `cargo test` runs inside `crates/islet`, so a relative one lands there.
 
 ## "Islet in real life" (with music)

@@ -301,9 +301,19 @@ NEW = [
                 (11.6, "Tint & language", "Your colour, your words"), (14.0, "Quicker pop-ups", "Out of the way of yours")],
          also=["Brief, normal or long", "Reply from the computer", "Share to computer", "Ten languages"]),
 ]
+NEW.append(
+    dict(name="phone-012", song_bar=93, frames="phone:phone-012", tag="NEW IN 0.12", glow=(255, 200, 60), deep=(22, 14, 2), accent=(255, 214, 10), seed=9,
+         beats=[(0.4, "Springs out of the island", "A little bounce, as it should"), (2.3, "Swipe up to clear", "Swipe down to open it"),
+                (3.0, "Every new song", "Back, pause and skip"), (6.4, "Hotspot on", "Waves beside the camera"),
+                (8.6, "Power saving", "The battery turns yellow"), (11.8, "Your flashlight", "Slide for brighter or softer"),
+                (16.4, "Calm, normal or bouncy", "Pick how it moves")],
+         also=["Hotspot & saver on the computer", "Download circle beside the pill", "Calm, normal or bouncy", "All free"])
+)
 NEW_FREE = ["Four layouts", "Your own photo", "Any tint colour", "Ten languages", "Phone + computer", "Quick replies"]
 for _f in NEW:
     _f["free"] = NEW_FREE
+# 0.12's own list.
+NEW[-1]["free"] = ["Flashlight on the island", "Hotspot & power saving", "Each new song", "Swipe to clear", "Calm or bouncy", "Phone + computer"]
 
 FREE_ITEMS = ["Glass & tinted looks", "Album-colour glow", "Stopwatch & world clocks", "Quick notes & to-do", "Your own shortcuts", "Clock faces"]
 URL = "github.com/Jimchi-cmd/Dynamic-island-for-everyone"

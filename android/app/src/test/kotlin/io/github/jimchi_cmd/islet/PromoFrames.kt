@@ -71,6 +71,11 @@ class PromoFrames {
         Isle.weather = Weather(24.0, 1, true, 27.0, 17.0)
         Isle.airplane = false
         Isle.dnd = false
+        Isle.hotspot = false
+        Isle.powerSave = false
+        Isle.torchOn = false
+        Isle.torchLevel = 1
+        Isle.torchMax = 1
         Isle.battery = 84
         Isle.charging = false
         Isle.wifiOn = true
@@ -96,6 +101,10 @@ class PromoFrames {
         p.ccPhoto = false
         p.tint = ""
         p.noteLength = "normal"
+        p.motion = "normal"
+        p.popsDown = true
+        p.popSongs = true
+        p.flashlightLive = true
         T.load(ctx, "en")
         // A fixed morning, so every video shows the same time of day.
         val c = Calendar.getInstance().apply {
@@ -328,11 +337,51 @@ class PromoFrames {
         )),
     )
 
+    /** 0.12: a notification springing out and swiped away, the new-song pop-up, the hotspot, power saving, the flashlight card. */
+    private fun twelve(): List<Reel> = listOf(
+        Reel("phone-012", 19.0, listOf(
+            0.4 to { Isle.island.pop(Pop.Note("a", "Chat", "Sam", "Running 5 min late", emptyList(), 1), now()) },
+            // Swiped up: gone at once.
+            2.3 to { Isle.island.dismissPop(now()) },
+            3.0 to {
+                song()
+                Isle.island.pop(Pop.Song("Midnight Drive", "The Example Band"), now())
+            },
+            5.8 to { Isle.island.dismissPop(now()) },
+            6.4 to {
+                Isle.island.remove("music")
+                Isle.hotspot = true
+                Isle.island.pop(Pop.Hotspot(true), now())
+            },
+            8.6 to {
+                Isle.powerSave = true
+                Isle.island.pop(Pop.PowerSaver(true), now())
+            },
+            10.8 to {
+                Isle.torchOn = true
+                Isle.torchMax = 5
+                Isle.torchLevel = 3
+                Isle.syncTorch()
+            },
+            11.8 to { Isle.island.open("flashlight") },
+            13.0 to { Isle.torchLevel = 5; Isle.syncTorch() },
+            13.8 to { Isle.torchLevel = 1; Isle.syncTorch() },
+            14.6 to { Isle.torchLevel = 4; Isle.syncTorch() },
+            15.6 to {
+                Isle.island.close(now())
+                Isle.torchOn = false
+                Isle.syncTorch()
+                Isle.prefs.motion = "bouncy"
+            },
+            16.4 to { Isle.island.pop(Pop.Note("b", "Chat", "Sam", "On my way now!", emptyList(), 1), now()) },
+        )),
+    )
+
     @Test
     fun render() {
         assumeTrue("set ISLET_PROMO to draw the promo frames", System.getenv("ISLET_PROMO") != null)
         val only = System.getenv("ISLET_PROMO").takeIf { it.length > 1 }
-        for (reel in (reels() + life() + features()).filter { only == null || it.name.startsWith(only) }) draw(reel)
+        for (reel in (reels() + life() + features() + twelve()).filter { only == null || it.name.startsWith(only) }) draw(reel)
     }
 
     private fun draw(reel: Reel) {

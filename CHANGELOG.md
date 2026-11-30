@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 - Phone: each new song pops up for a moment with its cover, name and artist, and back, pause and skip (**Each new song** in Pop-ups).
+- A promo video for 0.12 (`phone-012`), and the website shows the flashlight, the new-song pop-up and the hotspot, with the 0.12 clip.
 - Computer: power saving (Battery Saver on Windows, Low Power Mode on macOS, the power-saver profile on Linux) shows a yellow leaf on the empty island and turns the battery yellow in the strip; the Wi-Fi hotspot (Mobile Hotspot on Windows, NetworkManager on Linux) shows green waves. Both pop up when switched, with the airplane-mode setting.
 
 ### Changed
