@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-11-30
+
 ### Added
 - Computer: the paired phone's turn-by-turn directions (Google Maps, Waze and other maps apps) show on the computer's island: the next step with an arrow for the turn, and, open, the step large with the rest under it. The phone app has a **Directions** switch beside Notifications and What is playing.
 - Computer: the volume and brightness pop-ups can show as a tall card with a slider you can drag, like the phone's flashlight card (Settings → General → Pop-ups → **Volume and brightness look**, or `islet look hud card`). The bar stays the default.
