@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-11-30
+
 ### Added
 - Phone: each new song pops up for a moment with its cover, name and artist, and back, pause and skip (**Each new song** in Pop-ups).
 - A promo video for 0.12 (`phone-012`), and the website shows the flashlight, the new-song pop-up and the hotspot, with the 0.12 clip.
