@@ -672,6 +672,7 @@ class MainActivity : AppCompatActivity() {
         })
         pops.add(kit.toggleRow(T.t("Charging and low battery"), null, prefs.popPower) { prefs.popPower = it })
         pops.add(kit.toggleRow(T.t("Ring, vibrate and silent"), T.t("Also airplane mode, hotspot, power saving and Do Not Disturb."), prefs.popModes) { prefs.popModes = it })
+        pops.add(kit.toggleRow(T.t("Each new song"), T.t("Its name for a moment, with back, pause and skip."), prefs.popSongs) { prefs.popSongs = it })
         pops.add(kit.toggleRow(T.t("Wi-Fi and Bluetooth"), T.t("With the device's battery, when it says."), prefs.popConnections) { prefs.popConnections = it })
         pops.add(kit.toggleRow(T.t("Volume and brightness"), T.t("Shown on the island as well as Android's own slider. Brightness only when set by hand."), prefs.popLevels) { prefs.popLevels = it })
         pops.add(kit.toggleRow(T.t("Screenshots"), null, prefs.popScreenshots) { prefs.popScreenshots = it })

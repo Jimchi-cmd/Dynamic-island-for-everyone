@@ -485,6 +485,10 @@ object Isle {
             pausedSince = now()
         }
         val speed = state?.playbackSpeed?.takeIf { it > 0f } ?: 1f
+        // A new song (not the same one paused and played again): its name pops up, unless the music card is open.
+        if (playing && prefs.popSongs && !island.isOpen && (shown == null || shown.title != title || shown.artist != artist)) {
+            island.pop(Pop.Song(title, artist), now())
+        }
         island.put(Live.Music(title, artist, appName(pkg), playing, duration, position, at, speed))
         val song = "$title|$artist"
         // The cover: from the song's details if the player puts it there

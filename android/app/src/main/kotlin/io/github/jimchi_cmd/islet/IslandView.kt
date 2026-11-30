@@ -271,7 +271,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
 
     /** A card-sized pop-up (a notification, a screenshot, a timer, a device) that grows out of the pill. */
     private fun popCard(s: Scene): Boolean =
-        s is Scene.Popped && (s.pop is Pop.Note || s.pop is Pop.Screenshot || s.pop is Pop.TimerDone || s.pop is Pop.Bluetooth)
+        s is Scene.Popped && (s.pop is Pop.Note || s.pop is Pop.Song || s.pop is Pop.Screenshot || s.pop is Pop.TimerDone || s.pop is Pop.Bluetooth)
 
     /** Same size and kind: only the numbers in it changed. */
     private fun sameShape(a: Scene, b: Scene): Boolean = when {
@@ -375,6 +375,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         val words = when (s) {
             is Scene.Popped -> when (val p = s.pop) {
                 is Pop.Note -> T.f("Notification from {}", p.app)
+                is Pop.Song -> T.f("Now playing: {}", p.title)
                 is Pop.Charging -> if (p.charging) T.f("Charging, {} percent", p.level) else T.t("Not charging")
                 is Pop.LowBattery -> T.f("Low battery, {} percent", p.level)
                 is Pop.TimerDone -> p.label
@@ -1157,6 +1158,24 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                     }
                 }
             }
+            is Pop.Song -> {
+                // The cover, the song and who sings it, and back / pause / skip.
+                val size = h - 2 * pad
+                val cl = box.left + pad
+                if (!bitmap(c, Isle.art, cl, cy - size / 2, size / dp, 12f) && !drawable(c, Isle.playerIcon, cl + size / 2, cy, 34f)) {
+                    icon(c, Icon.Music, cl + size / 2, cy, 26f, white)
+                }
+                val accent = Isle.artColor?.let { it or 0xff000000.toInt() } ?: white
+                val bx = box.right - pad - 18 * dp
+                val playing = (Isle.island.get("music") as? Live.Music)?.playing != false
+                button(c, bx, cy, 36f, 0x1fffffff, Icon.Next) { Isle.next() }
+                button(c, bx - 42 * dp, cy, 36f, 0x33ffffff, if (playing) Icon.Pause else Icon.Play) { Isle.playPause() }
+                button(c, bx - 84 * dp, cy, 36f, 0x1fffffff, Icon.Previous) { Isle.previous() }
+                val x = cl + size + 12 * dp
+                val max = bx - 104 * dp - x
+                write(c, p.title, x, cy - 3 * dp, 15f, white, bold = true, max = max)
+                write(c, p.artist, x, cy + 16 * dp, 13f, accent, max = max)
+            }
             is Pop.Screenshot -> {
                 val thumb = thumbnail(p.uri)
                 if (!bitmap(c, thumb, box.left + pad, cy - 25 * dp, 50f, 8f)) icon(c, Icon.Screenshot, box.left + pad + 25 * dp, cy, 26f, white)
@@ -1354,6 +1373,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         // As on the computer: every open card has a way to the control
         // centre at its top (the music card draws its own; the clock card
         // has the controls button).
+        if (live is Live.Flashlight) return drawFlashlight(c, live, whole)
         val box = if (live != null && live !is Live.Music) {
             // Under the camera's pill: the status bar's icons are drawn over the band beside it.
             val band = (geometry.cardBand * dp).toFloat()
@@ -1500,23 +1520,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                     bar(c, l, r, box.bottom - pad - 4 * dp, (now - live.startsAt).toFloat() / total, cyan, 4f)
                 }
             }
-            is Live.Flashlight -> {
-                // A big switch: tap it to put the flashlight out (or on again).
-                val cy = t + 34 * dp
-                button(c, l + 30 * dp, cy, 60f, if (Isle.torchOn) yellow else dim, Icon.Flashlight, if (Isle.torchOn) Color.BLACK else white) {
-                    Controls.flashlight()
-                }
-                write(c, T.t("Flashlight"), l + 76 * dp, cy - 4 * dp, 18f, white, bold = true, max = r - l - 76 * dp)
-                write(c, if (Isle.torchOn) T.t("On") else T.t("Off"), l + 76 * dp, cy + 16 * dp, 13f, if (Isle.torchOn) yellow else grey, bold = true)
-                if (live.max > 1) {
-                    // Its strength, where the phone allows it.
-                    val sy = box.bottom - pad - 14 * dp
-                    icon(c, Icon.Brightness, l + 8 * dp, sy, 14f, grey)
-                    val bl = l + 26 * dp
-                    bar(c, bl, r, sy, (live.level - 1f) / (live.max - 1f), yellow, 8f)
-                    sliders.add(Slider(RectF(bl - 8 * dp, sy - 16 * dp, r + 8 * dp, sy + 16 * dp)) { Controls.torchStrength(it) })
-                }
-            }
+            is Live.Flashlight -> Unit
             is Live.Progress -> {
                 val extra = Isle.extras[live.id.removePrefix("note:")]
                 if (!drawable(c, extra?.let { Isle.appIcon(it.pkg) }, l + 18 * dp, t + 18 * dp, 36f)) icon(c, Icon.Download, l + 18 * dp, t + 18 * dp, 28f, blue)
@@ -1745,6 +1749,69 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
             photo = if (stamp == 0L) null else runCatching { android.graphics.BitmapFactory.decodeFile(f.path) }.getOrNull()
         }
         return photo
+    }
+
+    private val beamPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val beamPath = Path()
+
+    /**
+     * The flashlight, open: a tall black card with the torch at the bottom
+     * and its beam rising, wider the stronger it is, under an arc of dots
+     * that shows the strength. Tap the torch to switch it; slide up or
+     * down to make it stronger or weaker (where the phone allows it).
+     */
+    private fun drawFlashlight(c: Canvas, live: Live.Flashlight, whole: RectF) {
+        val band = (geometry.cardBand * dp).toFloat()
+        val top = whole.top + band
+        val cx = whole.centerX()
+        val on = Isle.torchOn
+        val adjustable = live.max > 1
+        val level = if (adjustable) (live.level - 1f) / (live.max - 1f) else 1f
+        val iconY = whole.bottom - 44 * dp
+        val beamTop = top + 64 * dp
+        // The arc of dots: lit as far as the strength reaches.
+        val arcR = 64 * dp
+        val arcCy = beamTop + arcR - 18 * dp
+        val dots = 13
+        for (i in 0 until dots) {
+            val f = i / (dots - 1f)
+            val a = Math.toRadians((-90 - 50 + 100 * f).toDouble())
+            val lit = on && abs(f - 0.5f) * 2 <= 0.15f + 0.85f * level
+            fill.color = if (lit) white else 0x40ffffff
+            c.drawCircle(cx + (arcR * kotlin.math.cos(a)).toFloat(), arcCy + (arcR * kotlin.math.sin(a)).toFloat(), 1.8f * dp, fill)
+        }
+        // The beam: from the torch's head up, wider the stronger it is.
+        if (on) {
+            val half = (18 + 46 * level) * dp
+            val baseY = iconY - 18 * dp
+            beamPath.reset()
+            beamPath.moveTo(cx - 7 * dp, baseY)
+            beamPath.lineTo(cx - half, beamTop)
+            beamPath.quadTo(cx, beamTop - 14 * dp, cx + half, beamTop)
+            beamPath.lineTo(cx + 7 * dp, baseY)
+            beamPath.close()
+            val strength = (0.35f + 0.5f * level)
+            beamPaint.shader = android.graphics.LinearGradient(
+                0f, baseY, 0f, beamTop,
+                withAlpha(0xfffff6dc.toInt(), strength), 0x00fff6dc, android.graphics.Shader.TileMode.CLAMP,
+            )
+            c.drawPath(beamPath, beamPaint)
+            // A soft glow round the torch's head.
+            beamPaint.shader = android.graphics.RadialGradient(
+                cx, baseY, 34 * dp, withAlpha(0xfffff6dc.toInt(), 0.45f * strength + 0.15f), 0x00fff6dc, android.graphics.Shader.TileMode.CLAMP,
+            )
+            c.drawCircle(cx, baseY, 34 * dp, beamPaint)
+            beamPaint.shader = null
+        }
+        // The torch: bright when on, grey when off; tap it to switch.
+        icon(c, Icon.Flashlight, cx, iconY, 36f, if (on) white else grey)
+        hits.add(Hit(RectF(cx - 34 * dp, iconY - 34 * dp, cx + 34 * dp, iconY + 34 * dp)) { Controls.flashlight() })
+        if (adjustable) {
+            // Slide up or down over the beam for its strength.
+            sliders.add(Slider(RectF(whole.left, beamTop - 30 * dp, whole.right, iconY - 36 * dp), vertical = true) {
+                Controls.torchStrength(it)
+            })
+        }
     }
 
     /** The way back to the card Control Centre was opened from ("Now Playing ›"), or null. */
@@ -2303,6 +2370,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
     private fun openPop(p: Pop) {
         when (p) {
             is Pop.Note -> Isle.open(p.key)
+            is Pop.Song -> Isle.openPlayer()
             is Pop.Screenshot -> Isle.start(Intent(Intent.ACTION_VIEW, Uri.parse(p.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
             else -> Unit
         }

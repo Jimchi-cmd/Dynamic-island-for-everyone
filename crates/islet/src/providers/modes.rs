@@ -1,22 +1,33 @@
-//! Airplane mode and Do Not Disturb, watched without polling where the
-//! system allows. Linux: rfkill events for airplane mode; GNOME's banner
+//! Airplane mode, Do Not Disturb, the hotspot and power saving, watched
+//! without polling where the system allows. Power saving: power-profiles-
+//! daemon on Linux, Battery Saver on Windows, Low Power Mode on macOS (read
+//! every 15 seconds). The hotspot: NetworkManager on Linux, Mobile Hotspot
+//! on Windows (read when the network changes, and every 15 seconds). Linux: rfkill events for airplane mode; GNOME's banner
 //! setting or KDE's notification inhibition for Do Not Disturb. Windows:
 //! the radio-management registry value for airplane mode, and Windows 11's
 //! Focus sessions for Do Not Disturb. macOS: Macs have no airplane mode,
 //! and Apple shares Focus only with entitled App Store apps, so nothing.
 
 use super::Sink;
-#[cfg(not(target_os = "macos"))]
 use islet_core::activity::Report;
+
+fn saver(sink: &Sink, on: bool) {
+    sink.send(Report::Modes { airplane: None, dnd: None, hotspot: None, saver: Some(on) });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn hotspot(sink: &Sink, on: bool) {
+    sink.send(Report::Modes { airplane: None, dnd: None, hotspot: Some(on), saver: None });
+}
 
 #[cfg(not(target_os = "macos"))]
 fn airplane(sink: &Sink, on: bool) {
-    sink.send(Report::Modes { airplane: Some(on), dnd: None });
+    sink.send(Report::Modes { airplane: Some(on), dnd: None, hotspot: None, saver: None });
 }
 
 #[cfg(not(target_os = "macos"))]
 fn dnd(sink: &Sink, on: bool) {
-    sink.send(Report::Modes { airplane: None, dnd: Some(on) });
+    sink.send(Report::Modes { airplane: None, dnd: Some(on), hotspot: None, saver: None });
 }
 
 pub fn start(sink: Sink) {
@@ -34,7 +45,79 @@ mod imp {
     pub fn start(sink: Sink) {
         let s = sink.clone();
         let _ = std::thread::Builder::new().name("islet-rfkill".into()).spawn(move || watch_rfkill(&s));
+        let s = sink.clone();
+        let _ = std::thread::Builder::new().name("islet-saver".into()).spawn(move || {
+            if let Err(e) = watch_saver(&s) {
+                super::super::debug_log(&format!("power saving unavailable: {e}"));
+            }
+        });
+        let s = sink.clone();
+        let _ = std::thread::Builder::new().name("islet-hotspot".into()).spawn(move || {
+            if let Err(e) = watch_hotspot(&s) {
+                super::super::debug_log(&format!("hotspot unavailable: {e}"));
+            }
+        });
         let _ = std::thread::Builder::new().name("islet-dnd".into()).spawn(move || watch_dnd(&sink));
+    }
+
+    /// power-profiles-daemon (under its newer UPower name, or its own).
+    fn watch_saver(sink: &Sink) -> zbus::Result<()> {
+        let conn = zbus::blocking::Connection::system()?;
+        for (name, path) in [
+            ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+            ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
+        ] {
+            let Ok(proxy) = zbus::blocking::Proxy::new(&conn, name, path, name) else { continue };
+            let Ok(profile) = proxy.get_property::<String>("ActiveProfile") else { continue };
+            super::saver(sink, islet_core::modes::power_saver(&profile));
+            for change in proxy.receive_property_changed::<String>("ActiveProfile") {
+                if let Ok(p) = change.get() {
+                    super::saver(sink, islet_core::modes::power_saver(&p));
+                }
+            }
+            return Ok(());
+        }
+        Err(zbus::Error::Failure("no power-profiles-daemon".into()))
+    }
+
+    /// NetworkManager: a Wi-Fi device sharing a hotspot, read again when
+    /// the active connections change.
+    fn watch_hotspot(sink: &Sink) -> zbus::Result<()> {
+        use zbus::zvariant::OwnedObjectPath;
+        const NM: &str = "org.freedesktop.NetworkManager";
+        let conn = zbus::blocking::Connection::system()?;
+        let manager = zbus::blocking::Proxy::new(&conn, NM, "/org/freedesktop/NetworkManager", NM)?;
+        let read = || -> zbus::Result<bool> {
+            let paths: Vec<OwnedObjectPath> = manager.call("GetDevices", &())?;
+            let mut devices = Vec::new();
+            for p in paths {
+                let dev = zbus::blocking::Proxy::new(&conn, NM, p.as_str(), "org.freedesktop.NetworkManager.Device")?;
+                let kind: u32 = dev.get_property("DeviceType").unwrap_or(0);
+                let state: u32 = dev.get_property("State").unwrap_or(0);
+                let mode = if kind == islet_core::modes::NM_DEVICE_WIFI {
+                    zbus::blocking::Proxy::new(&conn, NM, p.as_str(), "org.freedesktop.NetworkManager.Device.Wireless")
+                        .ok()
+                        .and_then(|w| w.get_property::<u32>("Mode").ok())
+                } else {
+                    None
+                };
+                devices.push((kind, state, mode));
+            }
+            Ok(islet_core::modes::nm_hotspot(&devices))
+        };
+        let mut last = read()?;
+        super::hotspot(sink, last);
+        for _ in manager.receive_property_changed::<Vec<OwnedObjectPath>>("ActiveConnections") {
+            // A connection coming up takes a moment to settle into its mode.
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            if let Ok(now) = read() {
+                if now != last {
+                    last = now;
+                    super::hotspot(sink, now);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// /dev/rfkill sends every radio when opened, then each change.
@@ -137,6 +220,14 @@ mod imp {
     pub fn start(sink: Sink) {
         let s = sink.clone();
         let _ = std::thread::Builder::new().name("islet-airplane".into()).spawn(move || watch_airplane(&s));
+        let s = sink.clone();
+        let _ = std::thread::Builder::new().name("islet-saver".into()).spawn(move || {
+            if let Err(e) = watch_saver(&s) {
+                super::super::debug_log(&format!("Battery Saver unavailable: {}", e.message()));
+            }
+        });
+        let s = sink.clone();
+        let _ = std::thread::Builder::new().name("islet-hotspot".into()).spawn(move || watch_hotspot(&s));
         let _ = std::thread::Builder::new().name("islet-focus".into()).spawn(move || {
             if let Err(e) = watch_focus(&sink) {
                 super::super::debug_log(&format!("Do Not Disturb unavailable: {}", e.message()));
@@ -193,6 +284,56 @@ mod imp {
         }
     }
 
+    /// Battery Saver (Energy Saver on Windows 11), and each change.
+    fn watch_saver(sink: &Sink) -> windows::core::Result<()> {
+        use windows::Foundation::EventHandler;
+        use windows::System::Power::{EnergySaverStatus, PowerManager};
+        // SAFETY: COM on this thread before the WinRT calls.
+        unsafe {
+            let _ =
+                windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let on = || PowerManager::EnergySaverStatus().map(|s| s == EnergySaverStatus::On);
+        super::saver(sink, on()?);
+        let out = sink.clone();
+        let _token = PowerManager::EnergySaverStatusChanged(&EventHandler::new(move |_, _| {
+            if let Ok(now) = PowerManager::EnergySaverStatus() {
+                super::saver(&out, now == EnergySaverStatus::On);
+            }
+            Ok(())
+        }))?;
+        loop {
+            std::thread::park();
+        }
+    }
+
+    /// Mobile Hotspot: Windows says nothing when it changes, so it is read
+    /// every 15 seconds (a quick local call).
+    fn watch_hotspot(sink: &Sink) {
+        use windows::Networking::Connectivity::NetworkInformation;
+        use windows::Networking::NetworkOperators::{NetworkOperatorTetheringManager, TetheringOperationalState};
+        // SAFETY: COM on this thread before the WinRT calls.
+        unsafe {
+            let _ =
+                windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let read = || -> windows::core::Result<bool> {
+            let profile = NetworkInformation::GetInternetConnectionProfile()?;
+            let manager = NetworkOperatorTetheringManager::CreateFromConnectionProfile(&profile)?;
+            Ok(manager.TetheringOperationalState()? == TetheringOperationalState::On)
+        };
+        let mut last = None;
+        loop {
+            // No internet connection to share: no hotspot either.
+            let now = read().unwrap_or(false);
+            if last != Some(now) {
+                last = Some(now);
+                super::hotspot(sink, now);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(15));
+        }
+    }
+
     /// Windows 11's Focus sessions (which turn on Do Not Disturb).
     fn watch_focus(sink: &Sink) -> windows::core::Result<()> {
         use windows::Foundation::TypedEventHandler;
@@ -228,5 +369,19 @@ mod imp {
 mod imp {
     use super::Sink;
 
-    pub fn start(_sink: Sink) {}
+    /// Low Power Mode (macOS 12 and later), read every 15 seconds: a
+    /// property read, no system calls of note.
+    pub fn start(sink: Sink) {
+        let _ = std::thread::Builder::new().name("islet-saver".into()).spawn(move || {
+            let mut last = None;
+            loop {
+                let on = objc2_foundation::NSProcessInfo::processInfo().isLowPowerModeEnabled();
+                if last != Some(on) {
+                    last = Some(on);
+                    super::saver(&sink, on);
+                }
+                std::thread::sleep(std::time::Duration::from_secs(15));
+            }
+        });
+    }
 }

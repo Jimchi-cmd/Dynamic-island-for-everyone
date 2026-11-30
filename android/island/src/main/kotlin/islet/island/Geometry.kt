@@ -112,13 +112,19 @@ class Geometry(
         }
         is Scene.Popped -> if (popsDown) dropped(scene.pop) else when (scene.pop) {
             is Pop.Note -> centered(cardWidth - 8, if (scene.pop.actions.isEmpty()) 82.0 else 112.0, 36.0 * k)
+            is Pop.Song -> centered(cardWidth - 8, 82.0, 36.0 * k)
             is Pop.Level -> centered(idleWidth + 2 * wing + 30 * k, idleHeight + 22 * k, idleHeight / 2)
             is Pop.Screenshot, is Pop.TimerDone, is Pop.Bluetooth ->
                 centered(cardWidth - 12, 78.0, 34.0 * k)
             else -> centered(idleWidth + 2 * wing + 30 * k, idleHeight + 6 * k, (idleHeight + 6 * k) / 2)
         }
         // Cards keep the height their contents need: the size setting is the pill's (their words and buttons don't scale).
-        is Scene.Expanded -> centered(cardWidth, expandedHeight(scene.live), 40.0 * k)
+        // The flashlight: a tall, narrow card of its own, the beam rising in it.
+        is Scene.Expanded -> if (scene.live is Live.Flashlight) {
+            centered(FLASH_W, cardBand + FLASH_H, 44.0)
+        } else {
+            centered(cardWidth, expandedHeight(scene.live), 40.0 * k)
+        }
         // The control centre is the clock card, as on the computer; its toggles button opens the toggles.
         Scene.Controls -> centered(cardWidth, controlsHeight, 40.0 * k)
         Scene.Toggles -> centered(cardWidth, 292.0, 40.0 * k)
@@ -128,10 +134,11 @@ class Geometry(
 
     /** A pop-up that grows downward (see `popsDown`). */
     private fun dropped(pop: Pop): Box = when (pop) {
-        is Pop.Note, is Pop.Screenshot, is Pop.TimerDone, is Pop.Bluetooth -> {
-            val h = if (pop is Pop.Note) (if (pop.actions.isEmpty()) 82.0 else 112.0) else 78.0
-            val w = if (pop is Pop.Note) cardWidth - 8 else cardWidth - 12
-            centered(w, h, if (pop is Pop.Note) 36.0 * k else 34.0 * k).copy(y = popTop)
+        is Pop.Note, is Pop.Song, is Pop.Screenshot, is Pop.TimerDone, is Pop.Bluetooth -> {
+            val note = pop is Pop.Note || pop is Pop.Song
+            val h = if (pop is Pop.Note && pop.actions.isNotEmpty()) 112.0 else if (note) 82.0 else 78.0
+            val w = if (note) cardWidth - 8 else cardWidth - 12
+            centered(w, h, if (note) 36.0 * k else 34.0 * k).copy(y = popTop)
         }
         is Pop.Level -> centered(dropWidth, idleHeight + DROP_LEVEL * k, idleHeight / 2)
         else -> centered(dropWidth, idleHeight + DROP_ROWS * k, idleHeight / 2)
@@ -168,8 +175,6 @@ class Geometry(
         is Live.Call -> 120.0
         is Live.Navigation -> 120.0
         is Live.Stopwatch -> 140.0
-        // The switch, and its strength under it.
-        is Live.Flashlight -> 150.0
         null -> controlsHeight
         else -> 128.0
     }
@@ -192,6 +197,10 @@ class Geometry(
         const val DROP_WIDTH = 150.0
         const val DROP_ROWS = 46.0
         const val DROP_LEVEL = 30.0
+
+        /** The flashlight's card: its width, and its height under the camera's band (dp). */
+        const val FLASH_W = 196.0
+        const val FLASH_H = 224.0
 
         /** The empty island's clock: its gap from the camera and its margin to the pill's end (dp). */
         const val CLOCK_GAP = 8.0

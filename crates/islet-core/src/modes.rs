@@ -1,4 +1,4 @@
-//! Airplane mode and Do Not Disturb, as the system reports them. The
+//! Airplane mode, Do Not Disturb, the hotspot and power saving, as the system reports them. The
 //! readers of each system's raw data are here, where they can be tested;
 //! the watchers are in the island's `providers::modes`.
 
@@ -57,6 +57,25 @@ pub fn gnome_dnd(line: &str) -> Option<bool> {
     }
 }
 
+/// power-profiles-daemon's active profile ("power-saver", "balanced",
+/// "performance"): power saving is on in "power-saver".
+pub fn power_saver(profile: &str) -> bool {
+    profile.trim().trim_matches('"') == "power-saver"
+}
+
+/// NetworkManager: a Wi-Fi device (type 2) that is connected (state 100)
+/// in access-point mode (mode 3) is sharing a hotspot.
+pub const NM_DEVICE_WIFI: u32 = 2;
+pub const NM_DEVICE_ACTIVATED: u32 = 100;
+pub const NM_MODE_AP: u32 = 3;
+
+/// Whether any of NetworkManager's devices, as (type, state, Wi-Fi mode), is a hotspot.
+pub fn nm_hotspot(devices: &[(u32, u32, Option<u32>)]) -> bool {
+    devices
+        .iter()
+        .any(|&(kind, state, mode)| kind == NM_DEVICE_WIFI && state == NM_DEVICE_ACTIVATED && mode == Some(NM_MODE_AP))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +101,17 @@ mod tests {
         r.apply(parse_rfkill(&ev(2, RFKILL_OP_DEL, 0, 0)).unwrap());
         assert_eq!(r.airplane(), Some(true));
         assert_eq!(parse_rfkill(&[1, 2, 3]), None);
+    }
+
+    #[test]
+    fn power_saver_profile_and_hotspot_mode() {
+        assert!(power_saver("power-saver"));
+        assert!(power_saver("\"power-saver\"\n"));
+        assert!(!power_saver("balanced"));
+        assert!(!nm_hotspot(&[]));
+        assert!(!nm_hotspot(&[(NM_DEVICE_WIFI, NM_DEVICE_ACTIVATED, Some(2))]), "a normal Wi-Fi connection");
+        assert!(!nm_hotspot(&[(NM_DEVICE_WIFI, 30, Some(NM_MODE_AP))]), "not connected yet");
+        assert!(nm_hotspot(&[(1, 100, None), (NM_DEVICE_WIFI, NM_DEVICE_ACTIVATED, Some(NM_MODE_AP))]));
     }
 
     #[test]

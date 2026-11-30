@@ -370,9 +370,11 @@ pub struct App {
     brightness_set_at: f64,
     /// The Controls slider being dragged.
     tune: Option<content::Tune>,
-    /// Airplane mode and Do Not Disturb, once the system has said.
+    /// Airplane mode, Do Not Disturb, the hotspot and power saving, once the system has said.
     airplane: Option<bool>,
     dnd: Option<bool>,
+    hotspot: Option<bool>,
+    saver: Option<bool>,
     /// The apps playing sound and their volumes (the Controls panel).
     mixer: Vec<islet_core::mixer::AppVolume>,
     /// The program the performance alert is about; the alert button being
@@ -500,6 +502,8 @@ impl App {
             mixer: Vec::new(),
             airplane: None,
             dnd: None,
+            hotspot: None,
+            saver: None,
             brightness_set_at: f64::NEG_INFINITY,
             tune: None,
             battery_health: None,
@@ -861,8 +865,11 @@ impl App {
             });
         }
         if let Some(b) = self.activities.laptop() {
+            // Yellow while power saving is on, as phones show it.
             let color = if b.charging {
                 content::GREEN
+            } else if self.saver == Some(true) {
+                content::YELLOW
             } else if b.percent <= 20 {
                 content::RED
             } else {
@@ -1383,6 +1390,12 @@ impl App {
         if self.dnd == Some(true) {
             v.push(Icon::Moon);
         }
+        if self.hotspot == Some(true) {
+            v.push(Icon::Hotspot);
+        }
+        if self.saver == Some(true) {
+            v.push(Icon::Leaf);
+        }
         v
     }
 
@@ -1719,6 +1732,10 @@ impl App {
             Some(Live::Hud(Hud::DoNotDisturb(on))) => {
                 tr(if *on { "Do Not Disturb on" } else { "Do Not Disturb off" }).to_string()
             }
+            Some(Live::Hud(Hud::Hotspot(on))) => tr(if *on { "Hotspot on" } else { "Hotspot off" }).to_string(),
+            Some(Live::Hud(Hud::PowerSaver(on))) => {
+                tr(if *on { "Power saving on" } else { "Power saving off" }).to_string()
+            }
             Some(Live::Note(n)) => tf("Notification from {}: {}", &[&n.app, &n.summary]),
             Some(Live::Battery {
                 device: d,
@@ -1776,7 +1793,14 @@ impl App {
             icons if live.is_empty() => {
                 let names: Vec<&str> = icons
                     .iter()
-                    .map(|i| tr(if *i == Icon::Airplane { "Airplane mode on" } else { "Do Not Disturb on" }))
+                    .map(|i| {
+                        tr(match i {
+                            Icon::Airplane => "Airplane mode on",
+                            Icon::Hotspot => "Hotspot on",
+                            Icon::Leaf => "Power saving on",
+                            _ => "Do Not Disturb on",
+                        })
+                    })
                     .collect();
                 format!("{label}. {}", names.join(", "))
             }
@@ -2294,12 +2318,14 @@ impl App {
             self.sync_live(t);
             return self.island.presentation().is_open();
         }
-        if let Report::Modes { airplane, dnd } = r {
+        if let Report::Modes { airplane, dnd, hotspot, saver } = r {
             // The first reading is how things are; only changes pop up.
             let mut changed = false;
             for (now, was, hud) in [
                 (airplane, &mut self.airplane, Hud::Airplane as fn(bool) -> Hud),
                 (dnd, &mut self.dnd, Hud::DoNotDisturb as fn(bool) -> Hud),
+                (hotspot, &mut self.hotspot, Hud::Hotspot as fn(bool) -> Hud),
+                (saver, &mut self.saver, Hud::PowerSaver as fn(bool) -> Hud),
             ] {
                 let Some(now) = now else { continue };
                 let before = was.replace(now);
@@ -2372,7 +2398,9 @@ impl App {
                 Hud::Brightness(_) => self.prefs.brightness_hud,
                 Hud::CapsLock(_) => self.prefs.caps_lock_hud,
                 Hud::WifiJoined(_) => self.prefs.wifi_popup,
-                Hud::Airplane(_) | Hud::DoNotDisturb(_) => self.prefs.mode_indicators,
+                Hud::Airplane(_) | Hud::DoNotDisturb(_) | Hud::Hotspot(_) | Hud::PowerSaver(_) => {
+                    self.prefs.mode_indicators
+                }
             };
             if !on {
                 return false;
@@ -6020,7 +6048,7 @@ mod tests {
         };
         let mut modes = App::new(Demo::None, false);
         modes.set_time(NOW, 0.0);
-        modes.report(Report::Modes { airplane: Some(true), dnd: Some(true) }, 0.0);
+        modes.report(Report::Modes { airplane: Some(true), dnd: Some(true), hotspot: None, saver: None }, 0.0);
         let apps = [make(false), make(true), modes, make(true)];
         let (cw, ch) = (WINDOW.0 as u32, WINDOW.1 as u32);
         let mut sheet = Pixmap::new(cw * 2, ch * 2).unwrap();
@@ -6279,6 +6307,51 @@ mod tests {
     }
 
     #[test]
+    fn the_hotspot_and_power_saving_show_on_the_island() {
+        let mut app = App::new(Demo::None, false);
+        let mut engine = TextEngine::new();
+        app.set_time(NOW, 0.0);
+        let modes = |hotspot, saver| Report::Modes { airplane: None, dnd: None, hotspot, saver };
+        let icons = |app: &App, t: f64, engine: &mut TextEngine| -> Vec<(Icon, [u8; 3])> {
+            app.elements(t, engine)
+                .into_iter()
+                .filter_map(|e| match e {
+                    Element::Icon { icon: i @ (Icon::Hotspot | Icon::Leaf), color, .. } => Some((i, color)),
+                    _ => None,
+                })
+                .collect()
+        };
+        // How things are at start: no pop-up.
+        app.report(modes(Some(false), Some(false)), 0.0);
+        assert!(app.live(0.1).is_empty());
+        // The hotspot comes on: a pop-up, then green waves on the empty island.
+        app.report(modes(Some(true), None), 1.0);
+        assert!(matches!(app.live(1.1).first(), Some(Live::Hud(Hud::Hotspot(true)))));
+        assert_eq!(app.accessibility(1.1).label, "Hotspot on");
+        assert!(texts(&app, 1.5, &mut engine).iter().any(|s| s == "Hotspot"));
+        app.tick(10.0);
+        assert_eq!(icons(&app, 10.0, &mut engine), [(Icon::Hotspot, content::GREEN)]);
+        // Power saving: a pop-up, a yellow leaf, and the battery yellow in the strip.
+        app.report(Report::Laptop(laptop(64, false)), 10.5);
+        app.tick(20.0);
+        app.report(modes(None, Some(true)), 21.0);
+        assert!(matches!(app.live(21.1).first(), Some(Live::Hud(Hud::PowerSaver(true)))));
+        app.tick(30.0);
+        assert_eq!(icons(&app, 30.0, &mut engine), [(Icon::Hotspot, content::GREEN), (Icon::Leaf, content::YELLOW)]);
+        let battery = app.status_items().into_iter().find(|i| matches!(i.icon, Icon::Battery(_))).unwrap();
+        assert_eq!(battery.color, content::YELLOW);
+        assert!(
+            app.accessibility(30.0).label.ends_with("Hotspot on, Power saving on"),
+            "{}",
+            app.accessibility(30.0).label
+        );
+        // Off again: gone.
+        app.report(modes(Some(false), Some(false)), 31.0);
+        app.tick(40.0);
+        assert!(icons(&app, 40.0, &mut engine).is_empty());
+    }
+
+    #[test]
     fn airplane_mode_and_do_not_disturb_show_on_the_island() {
         let mut app = App::new(Demo::None, false);
         let mut engine = TextEngine::new();
@@ -6293,14 +6366,14 @@ mod tests {
                 .collect()
         };
         // How things are at start: shown, but no pop-up.
-        app.report(Report::Modes { airplane: Some(false), dnd: Some(true) }, 0.0);
+        app.report(Report::Modes { airplane: Some(false), dnd: Some(true), hotspot: None, saver: None }, 0.0);
         assert!(app.live(0.1).is_empty(), "the first reading doesn't pop up");
         assert_eq!(icons(&app, 0.5, &mut engine), [Icon::Moon]);
         assert!(app.has_content(0.5));
         assert!(app.accessibility(0.5).label.ends_with("Do Not Disturb on"), "{}", app.accessibility(0.5).label);
 
         // Airplane mode turns on: a pop-up, then the plane beside the moon.
-        app.report(Report::Modes { airplane: Some(true), dnd: None }, 1.0);
+        app.report(Report::Modes { airplane: Some(true), dnd: None, hotspot: None, saver: None }, 1.0);
         assert!(matches!(app.live(1.1).first(), Some(Live::Hud(Hud::Airplane(true)))));
         assert_eq!(app.accessibility(1.1).label, "Airplane mode on");
         app.tick(10.0);
@@ -6309,7 +6382,7 @@ mod tests {
         assert!(texts(&app, 30.0, &mut engine).contains(&"14:05".to_string()), "the time still shows");
 
         // Do Not Disturb off: "Off", and the moon goes.
-        app.report(Report::Modes { airplane: None, dnd: Some(false) }, 11.0);
+        app.report(Report::Modes { airplane: None, dnd: Some(false), hotspot: None, saver: None }, 11.0);
         assert!(matches!(app.live(11.1).first(), Some(Live::Hud(Hud::DoNotDisturb(false)))));
         app.tick(20.0);
         assert_eq!(icons(&app, 20.0, &mut engine), [Icon::Airplane]);
@@ -6317,7 +6390,7 @@ mod tests {
         // Switched off in Settings: neither icons nor pop-ups.
         app.set_prefs(IslandPrefs { mode_indicators: false, ..IslandPrefs::default() });
         assert!(icons(&app, 20.0, &mut engine).is_empty());
-        app.report(Report::Modes { airplane: Some(false), dnd: None }, 21.0);
+        app.report(Report::Modes { airplane: Some(false), dnd: None, hotspot: None, saver: None }, 21.0);
         assert!(app.live(21.1).is_empty());
     }
 
@@ -7529,6 +7602,44 @@ mod tests {
             sheet.draw_pixmap(
                 i as i32 * cw as i32,
                 0,
+                cell.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+        }
+        sheet.save_png(out).unwrap();
+    }
+
+    /// The hotspot and power-saving pop-ups and icons, for visual review:
+    /// `ISLET_MODES_SHEET=/path/out.png cargo test -p islet modes_sheet`
+    #[test]
+    fn modes_sheet() {
+        let Some(out) = std::env::var_os("ISLET_MODES_SHEET") else { return };
+        use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
+        let mut engine = TextEngine::new();
+        let modes = |hotspot, saver| Report::Modes { airplane: None, dnd: None, hotspot, saver };
+        // (hotspot, saver, when to draw): each pop-up, then both icons on the empty island.
+        let cells = [(Some(true), None, 1.6), (None, Some(true), 1.6), (Some(true), Some(true), 12.0)];
+        let (cw, ch) = (WINDOW.0 as u32, 90u32);
+        let mut sheet = Pixmap::new(cw, ch * cells.len() as u32).unwrap();
+        sheet.fill(Color::from_rgba8(60, 62, 72, 255));
+        for (i, (hotspot, saver, t)) in cells.into_iter().enumerate() {
+            let mut a = App::new(Demo::None, false);
+            a.set_time(NOW, 0.0);
+            a.report(modes(Some(false), Some(false)), 0.0);
+            a.report(modes(hotspot, saver), 1.0);
+            // (A pop-up that ended has shrunk back by the time it's drawn.)
+            a.tick(if t > 5.0 { t - 4.0 } else { t });
+            let mut cell = Pixmap::new(cw, WINDOW.1 as u32).unwrap();
+            let frame = a.frame(t);
+            islet_render::draw(&mut cell, &frame, 1.0);
+            let clip = islet_render::clip_mask(&frame, cw, WINDOW.1 as u32, 1.0);
+            let els = a.elements(t, &mut engine);
+            islet_render::elements::draw_elements(&mut cell, &els, &mut engine, 1.0, clip.as_ref());
+            sheet.draw_pixmap(
+                0,
+                (i as u32 * ch) as i32,
                 cell.as_ref(),
                 &PixmapPaint::default(),
                 Transform::identity(),

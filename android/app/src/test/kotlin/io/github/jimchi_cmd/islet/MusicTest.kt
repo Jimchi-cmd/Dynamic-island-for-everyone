@@ -49,8 +49,39 @@ class MusicTest {
         Isle.island.all.forEach { Isle.island.remove(it.id) }
         Isle.island.close(0)
         Isle.prefs.lyrics = false
+        // (The new-song pop-up has its own test.)
+        Isle.prefs.popSongs = false
+        Isle.island.dismissPop(0)
         Isle.clock = { System.currentTimeMillis() }
         Isle.media(null)
+    }
+
+    @Test
+    fun each_new_song_pops_up_once_not_on_pause_and_play() {
+        fresh()
+        Isle.prefs.popSongs = true
+        val now = Isle.now()
+        fun popped() = (Isle.island.scene(Isle.now()) as? Scene.Popped)?.pop as? islet.island.Pop.Song
+        val s = session(playing = true)
+        send(s)
+        assertEquals("Already Rich", popped()?.title)
+        Isle.island.dismissPop(now)
+        // Paused and played again: the same song, no pop-up.
+        state(s, false)
+        send(s)
+        state(s, true)
+        send(s)
+        assertNull("not again for the same song", popped())
+        // The next song pops up.
+        s.meta = MediaMetadata.Builder(s.meta).putString(MediaMetadata.METADATA_KEY_TITLE, "Next One").build()
+        send(s)
+        assertEquals("Next One", popped()?.title)
+        Isle.island.dismissPop(now)
+        // Switched off: nothing.
+        Isle.prefs.popSongs = false
+        s.meta = MediaMetadata.Builder(s.meta).putString(MediaMetadata.METADATA_KEY_TITLE, "Third").build()
+        send(s)
+        assertNull(popped())
     }
 
     @Test

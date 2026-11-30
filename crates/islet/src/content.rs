@@ -36,6 +36,7 @@ pub enum NavControl {
 
 pub const GREEN_NAV: [u8; 3] = [52, 199, 89];
 pub const ORANGE: [u8; 3] = [255, 159, 10];
+pub const YELLOW: [u8; 3] = [255, 214, 10];
 /// Control-centre blue for "on" buttons, and a lighter one for text on black.
 /// The accent colour (Settings → Look), packed 0xRRGGBB.
 static ACCENT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x0A84FF);
@@ -411,6 +412,8 @@ fn hud_icon(h: &Hud) -> Icon {
         Hud::WifiJoined(_) => Icon::Wifi(3),
         Hud::Airplane(_) => Icon::Airplane,
         Hud::DoNotDisturb(_) => Icon::Moon,
+        Hud::Hotspot(_) => Icon::Hotspot,
+        Hud::PowerSaver(_) => Icon::Leaf,
     }
 }
 
@@ -429,7 +432,7 @@ fn hud_trailing(h: &Hud, right: f32, cy: f32, bar_w: f32, o: f32) -> Vec<Element
     match *h {
         Hud::Volume { level, muted } => level_bar(level, right, cy, bar_w, muted, o).to_vec(),
         Hud::Brightness(level) => level_bar(level, right, cy, bar_w, false, o).to_vec(),
-        Hud::CapsLock(on) | Hud::Airplane(on) | Hud::DoNotDisturb(on) => {
+        Hud::CapsLock(on) | Hud::Airplane(on) | Hud::DoNotDisturb(on) | Hud::Hotspot(on) | Hud::PowerSaver(on) => {
             let style = TextStyle {
                 size: 14.0,
                 weight: 600,
@@ -1034,6 +1037,8 @@ pub fn compact(pill: Rect, live: &Live, t: f64, o: f32, engine: &mut TextEngine)
                 Hud::CapsLock(_) => v.push(text(tr("Caps Lock"), style, x + 38.0, cy + 5.0)),
                 Hud::Airplane(_) => v.push(text(tr("Airplane mode"), style, x + 38.0, cy + 5.0)),
                 Hud::DoNotDisturb(_) => v.push(text(tr("Do Not Disturb"), style, x + 38.0, cy + 5.0)),
+                Hud::Hotspot(_) => v.push(text(tr("Hotspot"), style, x + 38.0, cy + 5.0)),
+                Hud::PowerSaver(_) => v.push(text(tr("Power saving"), style, x + 38.0, cy + 5.0)),
                 // The network's name, up to "Connected" on the right.
                 Hud::WifiJoined(name) => {
                     let room = (right - 16.0 - 82.0) - (x + 38.0);
@@ -3032,7 +3037,12 @@ pub fn mode_icons(icons: &[Icon], x: f32, cy: f32, o: f32) -> Vec<Element> {
             x: x + i as f32 * MODE_ICON_STEP,
             y: cy - 7.0,
             size: 14.0,
-            color: WHITE,
+            // The hotspot green and power saving yellow, as on phones.
+            color: match icon {
+                Icon::Hotspot => GREEN,
+                Icon::Leaf => YELLOW,
+                _ => WHITE,
+            },
             opacity: o * 0.85,
         })
         .collect()

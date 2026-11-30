@@ -144,6 +144,12 @@ sealed class Pop {
         override val lasts get() = if (actions.isEmpty()) noteMs else noteMs * 3 / 2
     }
 
+    /** A new song started: its name, with buttons to go back, pause or skip. */
+    data class Song(val title: String, val artist: String) : Pop() {
+        override val lasts get() = 4000L
+        override val key get() = "song"
+    }
+
     /** A card payment, read from a wallet app's notification. */
     data class Payment(val merchant: String, val amount: String) : Pop() {
         override val lasts get() = 4000L

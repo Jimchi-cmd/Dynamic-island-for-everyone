@@ -180,6 +180,13 @@ class LooksTest {
         Isle.island.pop(Pop.PowerSaver(true), Isle.now())
         assertTrue(has(shot("saver-pop", 130), yellow))
         Isle.island.dismissPop(Isle.now())
+        // A new song: its cover, its name, and back / pause / skip.
+        Isle.island.put(Live.Music("Midnight Drive", "The Example Band", "Player", true, 215_000, 46_000, SystemClock.elapsedRealtime()))
+        Isle.island.pop(Pop.Song("Midnight Drive", "The Example Band"), Isle.now())
+        shot("song-pop", 130)
+        assertTrue("three buttons", v.hitRects().size >= 3)
+        Isle.island.dismissPop(Isle.now())
+        Isle.island.remove("music")
         // The flashlight: on the island while it's on, with a big switch and its strength when opened.
         Isle.torchOn = true
         Isle.torchLevel = 3
@@ -187,9 +194,31 @@ class LooksTest {
         Isle.syncTorch()
         assertTrue("the flashlight on the island", has(shot("flashlight-small"), yellow))
         Isle.island.open("flashlight")
-        val card = shot("flashlight-card", 300)
-        assertTrue("a yellow switch", has(card, yellow))
+        val card = shot("flashlight-card", 330)
+        // How much light is in the card (its red, summed over a grid; the background is dark).
+        fun light(b: Bitmap): Long {
+            var sum = 0L
+            for (y in 0 until b.height step 3) for (x in 0 until b.width step 3) {
+                val px = b.getPixel(x, y)
+                if ((px shr 16 and 0xff) > 80) sum += (px shr 16 and 0xff)
+            }
+            return sum
+        }
+        val bright = light(card)
         assertTrue("its switch and strength take taps", v.hitRects().isNotEmpty() && v.sliderRects().isNotEmpty())
+        val narrow = v.drawnBox()!!
+        assertTrue("a tall, narrow card: $narrow", narrow.h > narrow.w && narrow.w < 220)
+        // Weaker: a narrower beam.
+        Isle.torchLevel = 1
+        Isle.syncTorch()
+        val weak = shot("flashlight-card-weak", 330)
+        val dim = light(weak)
+        assertTrue("weaker, less light: $dim vs $bright", dim < bright)
+        // Off: the torch grey, no beam.
+        Isle.torchOn = false
+        val off = light(shot("flashlight-card-off", 330))
+        assertTrue("off, hardly any: $off vs $dim", off < dim)
+        Isle.torchOn = true
         Isle.island.close(Isle.now())
         // Switched off in settings, or put out: gone.
         p.flashlightLive = false

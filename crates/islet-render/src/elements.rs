@@ -77,6 +77,10 @@ pub enum Icon {
     /// A rubbish bin.
     Trash,
     Plus,
+    /// A dot sending out waves either side (a Wi-Fi hotspot).
+    Hotspot,
+    /// A leaf (power saving).
+    Leaf,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -428,6 +432,26 @@ impl IconPainter<'_> {
                 self.fill(PathBuilder::from_circle(17.25, 7.75, 2.2));
                 self.stroke(rounded_rect(3.5, 13.0, 17.0, 6.5, 3.25), 1.8);
                 self.fill(PathBuilder::from_circle(6.75, 16.25, 2.2));
+            }
+            Icon::Hotspot => {
+                let dot = self.circle(12.0, 12.0, 2.2);
+                self.fill(dot);
+                for (r, half) in [(5.0f32, 0.75f32), (9.0, 0.7)] {
+                    for mid in [std::f32::consts::PI, 0.0] {
+                        let mut pb = PathBuilder::new();
+                        arc(&mut pb, 12.0, 12.0, r, mid - half, 2.0 * half, true);
+                        self.stroke(pb.finish(), 2.0);
+                    }
+                }
+            }
+            Icon::Leaf => {
+                let mut pb = PathBuilder::new();
+                pb.move_to(5.0, 19.0);
+                pb.quad_to(4.0, 5.0, 19.5, 4.5);
+                pb.quad_to(20.0, 20.0, 5.0, 19.0);
+                pb.close();
+                self.stroke(pb.finish(), 2.0);
+                self.line((5.0, 19.0), (13.0, 11.0), 2.0);
             }
             Icon::Close => {
                 self.line((6.5, 6.5), (17.5, 17.5), 2.2);
@@ -913,7 +937,7 @@ mod tests {
         p.pixels().iter().filter(|c| c.alpha() > 0).count()
     }
 
-    const ALL: [Icon; 57] = [
+    const ALL: [Icon; 59] = [
         Icon::Turn(0),
         Icon::Turn(-90),
         Icon::Turn(135),
@@ -937,6 +961,8 @@ mod tests {
         Icon::Calendar,
         Icon::Moon,
         Icon::Airplane,
+        Icon::Hotspot,
+        Icon::Leaf,
         Icon::Cloud,
         Icon::PartlyCloudy,
         Icon::Rain,

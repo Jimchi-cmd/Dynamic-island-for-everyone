@@ -125,6 +125,10 @@ pub enum Hud {
     Airplane(bool),
     /// Do Not Disturb (Focus) turned on or off.
     DoNotDisturb(bool),
+    /// The computer's Wi-Fi hotspot (Mobile Hotspot) turned on or off.
+    Hotspot(bool),
+    /// Power saving (Battery Saver, Low Power Mode) turned on or off.
+    PowerSaver(bool),
 }
 
 impl Hud {
@@ -220,11 +224,14 @@ pub enum Report {
     Hud(Hud),
     /// The screen's brightness as read on request (no pop-up), 0..=1.
     Brightness(f32),
-    /// Airplane mode and Do Not Disturb as the system reports them (each
-    /// None where this system can't tell).
+    /// Airplane mode, Do Not Disturb, the hotspot and power saving as the
+    /// system reports them (each None where this system can't tell, or
+    /// when this report isn't about it).
     Modes {
         airplane: Option<bool>,
         dnd: Option<bool>,
+        hotspot: Option<bool>,
+        saver: Option<bool>,
     },
     /// The apps playing sound and their volumes (None: this system can't
     /// tell).

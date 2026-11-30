@@ -167,6 +167,11 @@ class Prefs(context: Context) {
         get() = flag("pop_modes", true)
         set(v) = set("pop_modes", v)
 
+    /** A short pop-up with each new song, with back, pause and skip. */
+    var popSongs: Boolean
+        get() = flag("pop_songs", true)
+        set(v) = set("pop_songs", v)
+
     var popConnections: Boolean
         get() = flag("pop_connections", true)
         set(v) = set("pop_connections", v)
