@@ -273,7 +273,7 @@ object Isle {
         null
     }
 
-    private fun facts(sbn: StatusBarNotification): NoteFacts? {
+    fun facts(sbn: StatusBarNotification): NoteFacts? {
         val n = sbn.notification ?: return null
         val x = n.extras ?: return null
         val template = x.getString(Notification.EXTRA_TEMPLATE).orEmpty()

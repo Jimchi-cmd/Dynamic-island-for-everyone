@@ -15,7 +15,7 @@ Each phase ships with tests and green CI on Windows, macOS and Linux before the 
 | **6** | Camera/mic indicators, system monitor, clipboard history, quick toggles | ✅ done (Windows/macOS parts compile and pass CI; need testing on real machines): ✅ system monitor (CPU, memory, disk; sampled only while open) · ✅ opt-in clipboard history (memory only, password-manager markers honoured; tested against a real X server) · ✅ Wi-Fi/Bluetooth on/off switches (tested against fake NetworkManager/BlueZ) · ✅ camera and microphone dots, event-driven on every OS (Linux: inotify on `/dev/video*` and `pactl subscribe`; Windows: the consent store via `RegNotifyChangeKeyValue`; macOS: CoreAudio/CoreMediaIO "running somewhere" listeners, with no app names) |
 | **7** | Themes, size and position, per-monitor settings, hotkeys UI, plugin API for live activities, GNOME Shell extension | ✅ done: ✅ live activities for scripts and apps (`islet activity start/update/end`, over the local control channel) · ✅ accent colours, size, gap from the top, display choice (Settings → Look) · ✅ global shortcut with a key recorder in Settings (X11 grab, RegisterHotKey, Carbon hot keys; `islet toggle` for Wayland desktops) · ✅ GNOME Shell extension (GNOME 45–50: shortcut, Caps Lock pop-up, hide the clock; tested in headless GNOME Shell 46 and 50 with a virtual keyboard) · ✅ Windows MSIX package with notifications on the island (installed and started on CI; signed with a test certificate until `MSIX_PFX_BASE64` is set) |
 | **9** | Everyday polish | ✅ done: synced lyrics (LRCLIB, or your own .lrc files) with timing nudges, hover-only mode, the time on the empty island, out of the way over fullscreen windows (Windows and X11 follow the window; macOS on Space changes; Wayland's top layer), right-click menu, volume slider, call activity with microphone mute, downloads in progress, an island on every display, optional SignPath signing for Windows · ⬜ the Wayland backend's port to smithay-client-toolkit 0.21 (new delegate macros), windows crate 0.100 when it ships |
-| **8** | Android companion for live turn-by-turn from Google Maps / Waze (separate plan) | not started: a separate app (Kotlin, notification listener, pairing and encryption) with its own plan |
+| **8** | Android companion: the phone's notifications, music, battery and live turn-by-turn from Google Maps / Waze on the computer's island | ✅ done: the Android app (Kotlin, notification listener, QR pairing, AES-256-GCM link), see [phone.md](phone.md) |
 
 ## Device battery: how each OS reports it
 
@@ -68,7 +68,7 @@ Islet can only show a level the device reports to the OS. If your OS's own setti
 | Windows | Core Audio change callback | WMI `WmiMonitorBrightnessEvent` (built-in displays) | A keyboard hook that checks only the Caps Lock key, installed only while this pop-up is on |
 | macOS | CoreAudio property listener | Not available (no public API) | Modifier-flag changes (may need Accessibility permission) |
 
-All of them are event-driven: nothing polls, and each pop-up can be switched off in Settings → General (or `islet set volume-hud off`).
+All of them are event-driven: nothing polls, and each pop-up can be switched off in Settings → General (or `islet set volume-hud off`). Volume and brightness can show as a bar or as a tall card with a slider to drag (`islet look hud card`).
 
 ## Notifications
 

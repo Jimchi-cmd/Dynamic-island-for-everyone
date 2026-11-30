@@ -39,6 +39,14 @@ object FromPhone {
         """{"t":"media","title":${jsonString(title)},"artist":${jsonString(artist)},"app":${jsonString(app)},""" +
             """"playing":$playing,"duration":${number(duration)},"position":${number(position)}}"""
 
+    /**
+     * Turn-by-turn directions from a maps app, as its notification words
+     * them: `title` the next step ("250 m"), `text` the rest. Both empty:
+     * they ended.
+     */
+    fun nav(app: String, title: String, text: String) =
+        """{"t":"nav","app":${jsonString(app)},"title":${jsonString(title)},"text":${jsonString(text)}}"""
+
     const val PING = """{"t":"ping"}"""
 
     private fun number(v: Double) = if (v.isFinite() && v > 0) String.format(java.util.Locale.ROOT, "%.3f", v) else "0"

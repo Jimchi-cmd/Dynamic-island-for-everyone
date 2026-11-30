@@ -121,7 +121,6 @@ Right-click the island for its menu: Islet Settings, hide it for an hour, pause 
 - On GNOME, the shortcut and the Caps Lock pop-up need the small [GNOME Shell extension](docs/install.md#gnome-shell-extension-gnome-4550).
 - Alarms ring only while the computer is awake and Islet is running.
 - macOS doesn't say which app uses the camera or microphone, so the dot there has no name. It has no public Bluetooth power switch either, so the Bluetooth toggle points to System Settings.
-- The computer's island doesn't show your phone's turn-by-turn directions yet; the phone's own island does.
 
 ## Contributing
 

@@ -370,6 +370,11 @@ pub struct App {
     brightness_set_at: f64,
     /// The Controls slider being dragged.
     tune: Option<content::Tune>,
+    /// The tall volume or brightness pop-up's slider, while it is held.
+    hud_drag: Option<content::Tune>,
+    /// The outline is (or is shrinking back from) the tall pop-up, not a
+    /// card opening: no card content shows in it.
+    tall_hud: bool,
     /// Airplane mode, Do Not Disturb, the hotspot and power saving, once the system has said.
     airplane: Option<bool>,
     dnd: Option<bool>,
@@ -506,6 +511,8 @@ impl App {
             saver: None,
             brightness_set_at: f64::NEG_INFINITY,
             tune: None,
+            hud_drag: None,
+            tall_hud: false,
             battery_health: None,
             hog: None,
             hog_press: None,
@@ -600,7 +607,8 @@ impl App {
 
     /// The navigation button under (x, y) on an open navigation card.
     fn nav_control_at(&self, x: f64, y: f64, t: f64) -> Option<NavControl> {
-        if !self.nav_card_open(t) {
+        // The phone's directions have no buttons: its maps app runs them.
+        if !self.nav_card_open(t) || self.activities.nav().is_some_and(|n| n.phone.is_some()) {
             return None;
         }
         let cr = self.card_rect(t);
@@ -609,7 +617,7 @@ impl App {
 
     /// The active trip, if any.
     pub fn nav_trip(&self) -> Option<&islet_core::nav::Trip> {
-        self.activities.nav().map(|n| &n.trip)
+        self.activities.trip().map(|n| &n.trip)
     }
 
     /// Replace the alarm list (loaded from alarms.json).
@@ -1424,6 +1432,59 @@ impl App {
             + self.mixer.len().min(content::MIXER_APPS)
     }
 
+    /// Remember whether the outline is the tall pop-up: set when it grows
+    /// into one, kept while it shrinks back, cleared when a card opens.
+    fn note_tall_hud(&mut self, to: Presentation, t: f64) {
+        if to.is_open() {
+            self.tall_hud = false;
+        } else if to == Presentation::Compact && self.hud_card(&self.live(t)).is_some() {
+            self.tall_hud = true;
+        }
+    }
+
+    /// The volume or brightness pop-up, when it shows as a tall card
+    /// (`IslandPrefs::hud_style`): which, its level and mute.
+    fn hud_card(&self, live: &[Live]) -> Option<(content::Tune, f32, bool)> {
+        if self.prefs.hud_style != "card" {
+            return None;
+        }
+        match live.first() {
+            Some(Live::Hud(Hud::Volume { level, muted })) => Some((content::Tune::Volume, *level, *muted)),
+            Some(Live::Hud(Hud::Brightness(level))) => Some((content::Tune::Brightness, *level, false)),
+            _ => None,
+        }
+    }
+
+    /// The tall pop-up's slider under (x, y): anywhere on the card works.
+    fn hud_card_at(&self, x: f64, y: f64, t: f64) -> Option<content::Tune> {
+        if self.island.presentation() != Presentation::Compact || !self.pill_rect(t).contains(x, y) {
+            return None;
+        }
+        self.hud_card(&self.live(t)).map(|(tune, _, _)| tune)
+    }
+
+    /// The tall pop-up's slider dragged to y: the level follows at once
+    /// (brightness is set when it's let go), and the card stays a moment longer.
+    fn hud_drag_to(&mut self, tune: content::Tune, y: f64, t: f64) -> bool {
+        let level = content::cc_slider_level(content::hud_card_slider(self.settled_pill()), y);
+        let hud = match tune {
+            content::Tune::Brightness => {
+                let level = level.max(0.05);
+                self.brightness = Some(level);
+                self.brightness_set_at = t;
+                Hud::Brightness(level)
+            }
+            _ => {
+                self.volume = Some((level, false));
+                self.volume_out = Some(level);
+                self.volume_set_at = t;
+                Hud::Volume { level, muted: false }
+            }
+        };
+        self.activities.report(Report::Hud(hud), t);
+        true
+    }
+
     /// The Controls slider under (x, y), while that panel is open.
     fn tune_at(&self, x: f64, y: f64, t: f64) -> Option<content::Tune> {
         if !self.island.presentation().is_open() {
@@ -1772,9 +1833,12 @@ impl App {
             Some(Live::Event { event, starts_at }) => {
                 format!("{} {}", event.summary, islet_core::calendar::relative(starts_at.ceil() as i64, t as i64))
             }
-            Some(Live::Navigation(n)) => match &n.route {
-                Some(r) => tf("Navigation to {}: {}", &[&n.trip.title(), &islet_core::nav::format_minutes(r.duration)]),
-                None => tf("Navigation to {}", &[&n.trip.title()]),
+            Some(Live::Navigation(n)) => match (&n.phone, &n.route) {
+                (Some(d), _) => tf("Directions on {}: {}", &[&d.phone, &format!("{} {}", d.next, d.detail).trim()]),
+                (None, Some(r)) => {
+                    tf("Navigation to {}: {}", &[&n.trip.title(), &islet_core::nav::format_minutes(r.duration)])
+                }
+                (None, None) => tf("Navigation to {}", &[&n.trip.title()]),
             },
             Some(Live::Media(m)) => {
                 let mut s = format!("{}: {}", tr(if m.playing { "Now playing" } else { "Paused" }), m.title);
@@ -2685,6 +2749,9 @@ impl App {
     /// Expanded content fades and rises in as the pill grows taller, and out
     /// as it shrinks, so it never spills outside a closing island.
     pub fn expanded_opacity(&self, t: f64) -> f32 {
+        if self.tall_hud {
+            return 0.0;
+        }
         // Fade in early in the card's growth (never below CONTENT_FROM_H, so nothing
         // shows in a compact-sized pill: 62 px); `unfold` shows each row only once
         // the outline has passed it.
@@ -2722,6 +2789,10 @@ impl App {
     /// Compact content shows while the pill is wide and short.
     fn compact_opacity(&self, t: f64, live: &[Live]) -> f32 {
         let p = self.pill_rect(t);
+        // The tall pop-up's content comes in as the card grows.
+        if self.tall_hud && self.hud_card(live).is_some() {
+            return smooth((p.h - 80.0) / 100.0) as f32;
+        }
         let full_w = match self.island.presentation() {
             Presentation::Minimal => target_size(Presentation::Minimal, None).0,
             _ => live.first().map_or(content::COMPACT_MEDIA_W, content::compact_width),
@@ -2984,6 +3055,11 @@ impl App {
                     };
                     out.extend(content::minimal(p, self.bubble_circle(t), pill, bubble, t, co, self.h24));
                 }
+                (Presentation::Compact, Some(_)) if self.hud_card(&live).is_some() => {
+                    if let Some((tune, level, muted)) = self.hud_card(&live) {
+                        out.extend(content::hud_card(p, tune, level, muted, co));
+                    }
+                }
                 (_, Some(first)) => {
                     // Leave the right end to the camera / microphone dot.
                     let room = if self.privacy_shown() { PRIVACY_W } else { 0.0 };
@@ -3056,6 +3132,9 @@ impl App {
             // Room on the left for the airplane-mode / Do Not Disturb icons.
             Presentation::Idle | Presentation::Peek if live.is_empty() && !self.mode_icons().is_empty() => {
                 (w + self.mode_room(), h, r)
+            }
+            Presentation::Compact if self.hud_card(&live).is_some() => {
+                (content::HUD_CARD_W, content::HUD_CARD_H, content::HUD_CARD_R)
             }
             Presentation::Compact => {
                 let room = if self.privacy_shown() { PRIVACY_W } else { 0.0 };
@@ -3169,6 +3248,7 @@ impl App {
         let start = self.bounds(t);
         let dims = self.target_dims(to, t);
         self.set_targets(dims, spring, t);
+        self.note_tall_hud(to, t);
         if to.is_open() {
             (self.open_w, self.open_h, _) = dims;
         } else {
@@ -3205,7 +3285,9 @@ impl App {
 
     /// Bring the presentation and size in line with what is live.
     fn sync_live(&mut self, t: f64) -> bool {
-        let n = self.live(t).len();
+        let live = self.live(t);
+        // The tall volume / brightness card shows on its own for its moment.
+        let n = if self.hud_card(&live).is_some() { 1 } else { live.len() };
         if n != self.live_count {
             self.live_count = n;
             self.rotation = 0; // a new set of activities starts from the top
@@ -3219,6 +3301,7 @@ impl App {
         if (self.w.target() - dims.0).abs() > 0.5 || (self.h.target() - dims.1).abs() > 0.5 {
             let start = self.bounds(t);
             self.set_targets(dims, note.unwrap_or_else(|| spring_for(p, p)), t);
+            self.note_tall_hud(p, t);
             if p.is_open() {
                 (self.open_w, self.open_h, _) = dims;
             }
@@ -3270,6 +3353,10 @@ impl App {
     /// Returns true when the event changed what is on screen.
     pub fn handle(&mut self, e: Event, t: f64) -> bool {
         match e {
+            Event::PointerMove { y, .. } if self.hud_drag.is_some() => {
+                let tune = self.hud_drag.unwrap_or(content::Tune::Volume);
+                self.hud_drag_to(tune, y, t)
+            }
             Event::PointerMove { x, .. } if self.control == Some(Control::Volume) => self.volume_from(x, t),
             Event::PointerMove { x, y } if self.tune.is_some() => {
                 let tune = self.tune.unwrap_or(content::Tune::Volume);
@@ -3286,6 +3373,10 @@ impl App {
             }
             Event::PointerLeave => self.pointer_at(f64::NAN, f64::NAN, t),
             Event::PointerDown { x, y, button: Button::Primary } if self.hit(x, y, t) => {
+                if let Some(tune) = self.hud_card_at(x, y, t) {
+                    self.hud_drag = Some(tune);
+                    return self.hud_drag_to(tune, y, t);
+                }
                 if let Some(c) = self.timer_control_at(x, y, t) {
                     self.timer_control = Some(c);
                     return true;
@@ -3341,6 +3432,13 @@ impl App {
                 }
             }
             Event::PointerUp { x, y, button: Button::Primary } => {
+                if let Some(tune) = self.hud_drag.take() {
+                    self.hud_drag_to(tune, y, t);
+                    if tune == content::Tune::Brightness {
+                        self.brightness_out = self.brightness;
+                    }
+                    return true;
+                }
                 if std::mem::take(&mut self.call_press) {
                     if self.call_mute_at(x, y, t) {
                         return self.toggle_mic(t);
@@ -3880,6 +3978,8 @@ fn notch_dims(p: Presentation, (w, h, r): (f64, f64, f64), nw: f64, nh: f64) -> 
     match p {
         Presentation::Idle => (nw, nh, NOTCH_R),
         Presentation::Peek => (nw + 12.0, nh + 3.0, NOTCH_R + 2.0),
+        // The tall volume / brightness card hangs below the notch.
+        Presentation::Compact if h > 2.0 * nh + 40.0 => (w.max(nw + 40.0), h + nh, r),
         Presentation::Compact => (w.max(nw + 2.0 * NOTCH_SIDE), nh, NOTCH_R + 4.0),
         Presentation::Minimal => (nw + 2.0 * NOTCH_SIDE - 12.0, nh, NOTCH_R + 4.0),
         Presentation::Expanded | Presentation::Large => (w.max(nw + 40.0), h + nh, r),
@@ -4736,7 +4836,7 @@ mod tests {
         let route =
             RouteInfo { duration: 900.0, free_flow: 900.0, distance_m: 5000.0, first_step: None, maneuver: None };
         app.report(Report::Media(Some(song(true))), 0.0);
-        app.report(Report::Navigation(Some(NavInfo { trip, route: Some(route), error: None })), 0.0);
+        app.report(Report::Navigation(Some(NavInfo { trip, route: Some(route), error: None, phone: None })), 0.0);
         assert_eq!(app.presentation(), Minimal, "navigation and music together");
         click(&mut app, 1.0);
         assert!(app.nav_card_open(5.0), "the open card is navigation, not music");
@@ -4748,6 +4848,86 @@ mod tests {
         assert_eq!(app.presentation(), Expanded, "a button press doesn't collapse the card");
         app.report(Report::Navigation(None), 6.0);
         assert!(!app.nav_card_open(6.0));
+    }
+
+    fn phone_directions() -> islet_core::activity::PhoneDirections {
+        islet_core::activity::PhoneDirections {
+            next: "250 m".into(),
+            detail: "Turn left onto Kampala Road".into(),
+            app: "Maps".into(),
+            phone: "Galaxy S24".into(),
+        }
+    }
+
+    #[test]
+    fn the_phones_directions_show_on_the_island_and_open_without_buttons() {
+        use islet_core::nav::Trip;
+        let mut engine = TextEngine::new();
+        let mut app = App::new(Demo::None, false);
+        let trip = Trip { label: "Work".into(), destination: "Kampala Road".into(), ..Default::default() };
+        app.report(
+            Report::Navigation(Some(NavInfo { trip: trip.clone(), route: None, error: None, phone: None })),
+            0.0,
+        );
+        app.report(Report::PhoneNav(Some(phone_directions())), 0.0);
+        app.tick(1.0);
+        assert_eq!(app.presentation(), Compact);
+        let words = texts(&app, 1.0, &mut engine);
+        assert!(words.iter().any(|w| w == "250 m"), "the next step at the side: {words:?}");
+        let turn =
+            app.elements(1.0, &mut engine).iter().any(|e| matches!(e, Element::Icon { icon: Icon::Turn(-90), .. }));
+        assert!(turn, "a left-turn arrow");
+        assert_eq!(app.nav_trip(), Some(&trip), "the computer's own trip is still refreshed");
+        assert!(app.accessibility(1.0).label.contains("Galaxy S24"));
+
+        click(&mut app, 1.0);
+        assert!(app.nav_card_open(5.0));
+        let words = texts(&app, 5.0, &mut engine);
+        for want in ["250 m", "Turn left onto Kampala Road", "Maps on Galaxy S24"] {
+            assert!(words.iter().any(|w| w == want), "{want} in {words:?}");
+        }
+        assert!(!words.iter().any(|w| w == "Waze"), "no hand-off buttons: the phone runs them");
+        // Where the buttons would be, a press does nothing.
+        let waze = content::nav_controls(app.card_rect(5.0))[1].0;
+        press(&mut app, waze, 5.0);
+        assert!(app.take_nav_actions().is_empty());
+
+        // The phone stops navigating: the computer's own trip is back.
+        app.report(Report::PhoneNav(None), 6.0);
+        let words = texts(&app, 6.5, &mut engine);
+        assert_eq!(words, ["…"], "its route being looked up");
+    }
+
+    /// The phone's directions on the laptop island, for visual review:
+    /// `ISLET_PHONE_NAV_SHEET=/path/out.png cargo test -p islet phone_nav_sheet`
+    #[test]
+    fn phone_nav_sheet() {
+        let Some(out) = std::env::var_os("ISLET_PHONE_NAV_SHEET") else { return };
+        use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
+        let mut engine = TextEngine::new();
+        let (cw, ch) = (WINDOW.0 as u32, [70u32, 230]);
+        let mut sheet = Pixmap::new(cw, ch[0] + ch[1]).unwrap();
+        sheet.fill(Color::from_rgba8(60, 62, 72, 255));
+        let mut y = 0;
+        for (i, open) in [false, true].into_iter().enumerate() {
+            let mut a = App::new(Demo::None, false);
+            a.set_time(NOW, 0.0);
+            a.report(Report::PhoneNav(Some(phone_directions())), 0.0);
+            a.tick(1.0);
+            if open {
+                click(&mut a, 1.0);
+            }
+            let t = 5.0;
+            let mut cell = Pixmap::new(cw, WINDOW.1 as u32).unwrap();
+            let frame = a.frame(t);
+            islet_render::draw(&mut cell, &frame, 1.0);
+            let clip = islet_render::clip_mask(&frame, cw, WINDOW.1 as u32, 1.0);
+            let els = a.elements(t, &mut engine);
+            islet_render::elements::draw_elements(&mut cell, &els, &mut engine, 1.0, clip.as_ref());
+            sheet.draw_pixmap(0, y, cell.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            y += ch[i] as i32;
+        }
+        sheet.save_png(out).unwrap();
     }
 
     fn press(app: &mut App, r: Rect, t: f64) {
@@ -6756,6 +6936,109 @@ mod tests {
         })
     }
 
+    fn card_hud_app() -> App {
+        let mut app = App::new(Demo::None, false);
+        app.set_prefs(IslandPrefs { hud_style: "card".into(), ..IslandPrefs::default() });
+        app
+    }
+
+    #[test]
+    fn the_tall_volume_card_drags_and_never_opens_the_island() {
+        let mut engine = TextEngine::new();
+        let mut app = card_hud_app();
+        app.report(Report::Media(Some(song(true))), 0.0);
+        app.report(Report::Hud(Hud::Volume { level: 0.4, muted: false }), 1.0);
+        app.tick(1.0);
+        assert_eq!(app.presentation(), Compact, "the card shows on its own, the music waits");
+        let r = app.pill_rect(2.0);
+        assert!((r.w - content::HUD_CARD_W).abs() < 1.0 && (r.h - content::HUD_CARD_H).abs() < 1.0, "{r:?}");
+        let words = texts(&app, 2.0, &mut engine);
+        assert!(words.iter().any(|w| w == "Volume") && words.iter().any(|w| w == "40%"), "{words:?}");
+
+        // Drag from the middle of the slider to its top: full volume.
+        let s = content::hud_card_slider(app.settled_pill());
+        let x = s.x + s.w / 2.0;
+        app.handle(Event::PointerDown { x, y: s.y + s.h / 2.0, button: Button::Primary }, 2.0);
+        assert!((app.take_volume().unwrap() - 0.5).abs() < 0.02);
+        app.handle(Event::PointerMove { x, y: s.y - 20.0 }, 2.5);
+        app.handle(Event::PointerUp { x, y: s.y - 20.0, button: Button::Primary }, 3.0);
+        assert_eq!(app.take_volume(), Some(1.0));
+        assert!(texts(&app, 3.0, &mut engine).iter().any(|w| w == "100%"));
+        app.tick(3.1);
+        assert_eq!(app.presentation(), Compact, "a press on the card doesn't open the island");
+        // The computer reports its new volume: no second pop-up, and the
+        // card goes after its moment, giving the music back its place.
+        app.report(Report::Hud(Hud::Volume { level: 1.0, muted: false }), 3.2);
+        app.tick(3.0 + 1.7);
+        assert_eq!(app.presentation(), Compact);
+        assert!(matches!(app.live(4.7).first(), Some(Live::Media(_))));
+        assert!(app.pill_rect(9.0).h < 60.0);
+    }
+
+    #[test]
+    fn the_tall_brightness_card_sets_the_screen_when_let_go() {
+        let mut app = card_hud_app();
+        app.report(Report::Hud(Hud::Brightness(0.7)), 1.0);
+        app.tick(1.0);
+        let s = content::hud_card_slider(app.settled_pill());
+        let x = s.x + s.w / 2.0;
+        app.handle(Event::PointerDown { x, y: s.bottom() - 1.0, button: Button::Primary }, 2.0);
+        assert_eq!(app.take_brightness(), None, "not while it's held");
+        app.handle(Event::PointerUp { x, y: s.bottom() + 30.0, button: Button::Primary }, 2.4);
+        assert_eq!(app.take_brightness(), Some(0.05), "never all the way to black");
+        // The bar style is as before: a pill-sized pop-up.
+        let mut bar = App::new(Demo::None, false);
+        bar.report(Report::Hud(Hud::Brightness(0.7)), 1.0);
+        bar.tick(1.0);
+        assert!(bar.pill_rect(2.0).h < 60.0);
+    }
+
+    /// The tall volume and brightness cards, for visual review:
+    /// `ISLET_HUD_CARD_SHEET=/path/out.png cargo test -p islet hud_card_sheet`
+    #[test]
+    fn hud_card_sheet() {
+        let Some(out) = std::env::var_os("ISLET_HUD_CARD_SHEET") else { return };
+        use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
+        let mut engine = TextEngine::new();
+        let huds = [Hud::Volume { level: 0.62, muted: false }, Hud::Brightness(0.35)];
+        let cw = 180u32;
+        let mut sheet = Pixmap::new(cw * 2, WINDOW.1 as u32).unwrap();
+        sheet.fill(Color::from_rgba8(60, 62, 72, 255));
+        for (i, hud) in huds.into_iter().enumerate() {
+            let mut a = card_hud_app();
+            a.set_time(NOW, 0.0);
+            a.report(Report::Hud(hud), 0.0);
+            a.tick(0.0);
+            let t = 1.0;
+            let mut cell = Pixmap::new(WINDOW.0 as u32, WINDOW.1 as u32).unwrap();
+            let frame = a.frame(t);
+            islet_render::draw(&mut cell, &frame, 1.0);
+            let clip = islet_render::clip_mask(&frame, WINDOW.0 as u32, WINDOW.1 as u32, 1.0);
+            let els = a.elements(t, &mut engine);
+            islet_render::elements::draw_elements(&mut cell, &els, &mut engine, 1.0, clip.as_ref());
+            let left = ((WINDOW.0 as u32 - cw) / 2) as i32;
+            let part = Pixmap::from_vec(
+                (0..WINDOW.1 as u32)
+                    .flat_map(|y| {
+                        let row = (y * WINDOW.0 as u32 + left as u32) as usize * 4;
+                        cell.data()[row..row + cw as usize * 4].to_vec()
+                    })
+                    .collect(),
+                tiny_skia::IntSize::from_wh(cw, WINDOW.1 as u32).unwrap(),
+            )
+            .unwrap();
+            sheet.draw_pixmap(
+                (i as u32 * cw) as i32,
+                0,
+                part.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+        }
+        sheet.save_png(out).unwrap();
+    }
+
     #[test]
     fn a_notification_springs_out_of_the_pill_and_calm_does_not_bounce() {
         // The widest the pill gets while a notification arrives, and its settled width.
@@ -8236,6 +8519,7 @@ mod tests {
                                 maneuver: Some("TURN_LEFT".into()),
                             }),
                             error: None,
+                            phone: None,
                         })),
                         t,
                     );

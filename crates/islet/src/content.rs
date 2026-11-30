@@ -2,7 +2,7 @@
 //! (docs/design-spec.md §3). Pure layout: rects in, display list out.
 
 use islet_core::activity::{
-    BatteryDevice, Call, Custom, DeviceKind, Hud, Live, MediaInfo, NavInfo, Note, Part, PeekReason,
+    BatteryDevice, Call, Custom, DeviceKind, Hud, Live, MediaInfo, NavInfo, Note, Part, PeekReason, PhoneDirections,
 };
 use islet_core::alarm::{self, Alarm};
 use islet_core::clock::{format_date, format_time, LocalTime};
@@ -1082,14 +1082,7 @@ pub fn compact(pill: Rect, live: &Live, t: f64, o: f32, engine: &mut TextEngine)
             ]
         }
         Live::Navigation(n) => {
-            // The way the first turn goes, when the route says; else the
-            // navigation mark.
-            let icon = n
-                .route
-                .as_ref()
-                .and_then(|r| r.maneuver.as_deref())
-                .and_then(nav::maneuver_degrees)
-                .map_or(Icon::Navigation, Icon::Turn);
+            let icon = nav_icon(n);
             vec![
                 Element::Icon { icon, x: x + 9.0, y: cy - 10.0, size: 20.0, color: GREEN_NAV, opacity: o },
                 nav_eta(n, right - 13.0, cy, o),
@@ -1169,12 +1162,34 @@ pub fn compact(pill: Rect, live: &Live, t: f64, o: f32, engine: &mut TextEngine)
     }
 }
 
-/// The ETA at the trailing edge of the pill ("26 min", "…" while loading, "!" on error).
+/// The way the next turn goes, when the route (or the phone's words)
+/// say; else the navigation mark.
+fn nav_icon(n: &NavInfo) -> Icon {
+    let degrees = match &n.phone {
+        Some(d) => d.turn(),
+        None => n.route.as_ref().and_then(|r| r.maneuver.as_deref()).and_then(nav::maneuver_degrees),
+    };
+    degrees.map_or(Icon::Navigation, Icon::Turn)
+}
+
+/// The longest next step shown at the side of the pill (characters).
+const PHONE_STEP_CHARS: usize = 12;
+
+/// The ETA at the trailing edge of the pill ("26 min", "…" while loading,
+/// "!" on error); for the phone's directions, its next step ("250 m").
 fn nav_eta(n: &NavInfo, right: f32, cy: f32, o: f32) -> Element {
-    let (label, color) = match &n.route {
-        Some(r) => (nav::format_minutes(r.duration), WHITE),
-        None if n.error.is_some() => ("!".to_string(), AMBER),
-        None => ("…".to_string(), WHITE),
+    let (label, color) = match (&n.phone, &n.route) {
+        (Some(d), _) => {
+            let words = if d.next.trim().is_empty() { &d.detail } else { &d.next };
+            let mut label: String = words.trim().chars().take(PHONE_STEP_CHARS).collect();
+            if words.trim().chars().count() > PHONE_STEP_CHARS {
+                label = format!("{}…", label.trim_end());
+            }
+            (label, GREEN_NAV)
+        }
+        (None, Some(r)) => (nav::format_minutes(r.duration), WHITE),
+        (None, None) if n.error.is_some() => ("!".to_string(), AMBER),
+        (None, None) => ("…".to_string(), WHITE),
     };
     let style = TextStyle { size: 14.0, weight: 600, opacity: o, tabular: true, color, align: Align::Right };
     text(label, style, right, cy + 5.0)
@@ -1268,8 +1283,8 @@ pub fn minimal(
                 color: WHITE,
                 opacity: o,
             }),
-            Live::Navigation(_) => v.push(Element::Icon {
-                icon: Icon::Navigation,
+            Live::Navigation(n) => v.push(Element::Icon {
+                icon: nav_icon(n),
                 x: b.x - 10.0,
                 y: b.y - 10.0,
                 size: 20.0,
@@ -1337,9 +1352,9 @@ fn leading(live: &Live, x: f32, cy: f32, o: f32, h24: bool) -> Vec<Element> {
                 TextStyle { size: 14.0, weight: 600, opacity: o, color: ORANGE, tabular: true, ..TextStyle::default() };
             vec![text(alarm::format_hm(a.hour, a.minute, h24), style, x + 8.0, cy + 5.0)]
         }
-        Live::Navigation(_) => {
+        Live::Navigation(n) => {
             vec![Element::Icon {
-                icon: Icon::Navigation,
+                icon: nav_icon(n),
                 x: x + 3.0,
                 y: cy - 10.0,
                 size: 20.0,
@@ -1744,6 +1759,9 @@ pub fn nav_controls(pill: Rect) -> [(Rect, NavControl); 3] {
 /// The expanded navigation card: destination, ETA, arrival, distance,
 /// traffic, the first instruction, and hand-off buttons.
 pub fn expanded_nav(pill: Rect, n: &NavInfo, now: Option<&LocalTime>, o: f32, engine: &mut TextEngine) -> Vec<Element> {
+    if let Some(d) = &n.phone {
+        return expanded_phone_nav(pill, d, o, engine);
+    }
     let (x, y, w) = (pill.x as f32, pill.y as f32, pill.w as f32);
     let pad = PAD as f32;
     let mut v = vec![Element::Icon {
@@ -1824,6 +1842,43 @@ pub fn expanded_nav(pill: Rect, n: &NavInfo, now: Option<&LocalTime>, o: f32, en
             }),
         }
     }
+    v
+}
+
+/// The phone's directions, open: the turn in a green circle, the next step
+/// large, the rest under it, and which phone and app they come from. No
+/// buttons: the phone's maps app runs them.
+fn expanded_phone_nav(pill: Rect, d: &PhoneDirections, o: f32, engine: &mut TextEngine) -> Vec<Element> {
+    let (x, y, w) = (pill.x as f32, pill.y as f32, pill.w as f32);
+    let pad = PAD as f32;
+    let (cx, cy) = (x + pad + 26.0, y + 58.0);
+    let icon = d.turn().map_or(Icon::Navigation, Icon::Turn);
+    let mut v = vec![
+        Element::Tile {
+            x: cx - 26.0,
+            y: cy - 26.0,
+            w: 52.0,
+            h: 52.0,
+            radius: 26.0,
+            color: GREEN_NAV,
+            color2: GREEN_NAV,
+            opacity: o * 0.22,
+        },
+        Element::Icon { icon, x: cx - 16.0, y: cy - 16.0, size: 32.0, color: GREEN_NAV, opacity: o },
+    ];
+    let left = x + pad + 66.0;
+    let room = x + w - pad - left;
+    let (big, rest) = if d.next.trim().is_empty() { (&d.detail, "") } else { (&d.next, d.detail.as_str()) };
+    let big_style = TextStyle { size: 24.0, weight: 700, opacity: o, ..TextStyle::default() };
+    let rest_style = TextStyle { size: 14.0, opacity: o * 0.75, ..TextStyle::default() };
+    v.push(text(engine.ellipsize(big.trim(), &big_style, room), big_style, left, cy - 2.0));
+    if !rest.trim().is_empty() {
+        v.push(text(engine.ellipsize(rest.trim(), &rest_style, room), rest_style, left, cy + 20.0));
+    }
+    let from = if d.app.trim().is_empty() { d.phone.clone() } else { tf("{} on {}", &[&d.app, &d.phone]) };
+    let small = TextStyle { size: 12.0, opacity: o * 0.5, ..TextStyle::default() };
+    v.push(Element::Icon { icon: Icon::Phone, x: x + pad, y: y + 124.0, size: 14.0, color: WHITE, opacity: o * 0.5 });
+    v.push(text(engine.ellipsize(&from, &small, w - 2.0 * pad - 20.0), small, x + pad + 20.0, y + 135.0));
     v
 }
 
@@ -3569,6 +3624,7 @@ mod tests {
                 maneuver: None,
             }),
             error: None,
+            phone: None,
         };
         let now = LocalTime { year: 2026, month: 11, day: 4, weekday: 3, hour: 8, minute: 30, second: 0 };
         let pill = Rect::new(24.0, 0.0, 372.0, 160.0);

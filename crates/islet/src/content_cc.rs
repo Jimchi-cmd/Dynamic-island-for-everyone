@@ -704,6 +704,33 @@ fn cc_layout_minus_x(timer: &Spot, row: ClockRow) -> f64 {
 }
 
 /// A tall slider: a rounded track filling from the bottom, its icon at the foot.
+/// The volume or brightness pop-up as a tall card (Settings → Pop-ups →
+/// Tall card): its name, a tall slider to drag, and the level.
+pub const HUD_CARD_W: f64 = 132.0;
+pub const HUD_CARD_H: f64 = 236.0;
+pub const HUD_CARD_R: f64 = 38.0;
+
+/// The slider on the tall pop-up card.
+pub fn hud_card_slider(pill: Rect) -> Rect {
+    let (w, h) = (68.0, 150.0);
+    Rect::new(pill.x + (pill.w - w) / 2.0, pill.y + 44.0, w, h)
+}
+
+pub fn hud_card(pill: Rect, tune: Tune, level: f32, muted: bool, o: f32) -> Vec<Element> {
+    let cx = (pill.x + pill.w / 2.0) as f32;
+    let top = pill.y as f32;
+    let name = if tune == Tune::Volume { tr("Volume") } else { tr("Brightness") };
+    let label = TextStyle { size: 12.0, weight: 600, opacity: o * 0.6, align: Align::Center, ..TextStyle::default() };
+    let mut v = vec![text(name, label, cx, top + 28.0)];
+    let slider = hud_card_slider(pill);
+    v.extend(tall_slider(slider, tune, level, muted, o));
+    let pct = if muted { tr("Muted").to_string() } else { format!("{}%", (level.clamp(0.0, 1.0) * 100.0).round()) };
+    let style =
+        TextStyle { size: 16.0, weight: 700, opacity: o, tabular: true, align: Align::Center, ..TextStyle::default() };
+    v.push(text(pct, style, cx, slider.bottom() as f32 + 26.0));
+    v
+}
+
 fn tall_slider(r: Rect, tune: Tune, level: f32, muted: bool, o: f32) -> Vec<Element> {
     let mut v = vec![tile(r, 18.0, WHITE, o * 0.13)];
     let fill = f64::from(level.clamp(0.0, 1.0)) * r.h;

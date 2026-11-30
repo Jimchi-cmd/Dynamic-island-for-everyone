@@ -5,7 +5,9 @@
 //! the link is switched on, and nothing here talks to the internet.
 
 use super::{debug_log, Sink};
-use islet_core::activity::{BatteryDevice, DeviceKind, MediaCaps, MediaCommand, MediaInfo, Note, Report};
+use islet_core::activity::{
+    BatteryDevice, DeviceKind, MediaCaps, MediaCommand, MediaInfo, Note, PhoneDirections, Report,
+};
 use islet_core::phone::{Channel, FromPhone, Side, ToPhone, GREETING, KEY_LEN, MAX_FRAME, NONCE_LEN};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -107,6 +109,7 @@ pub fn start(sink: Sink, key: [u8; KEY_LEN], wanted_port: u16, computer: String)
 fn gone(sink: &Sink) {
     sink.send(Report::DeviceGone(DEVICE_ID.into()));
     sink.send(Report::RemoteMedia(None));
+    sink.send(Report::PhoneNav(None));
 }
 
 fn write_frame(stream: &mut TcpStream, frame: &[u8]) -> std::io::Result<()> {
@@ -216,6 +219,17 @@ fn serve(
             }
             FromPhone::Media { title, artist, app, playing, duration, position } => {
                 sink.send(Report::RemoteMedia(media(&phone, title, artist, app, playing, duration, position)));
+            }
+            FromPhone::Nav { app, title, text } => {
+                let clip = |s: String, n: usize| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>();
+                let d = PhoneDirections {
+                    next: clip(title, 80),
+                    detail: clip(text, 200),
+                    app: clip(app, 40),
+                    phone: phone.clone(),
+                };
+                let ended = d.next.trim().is_empty() && d.detail.trim().is_empty();
+                sink.send(Report::PhoneNav((!ended).then_some(d)));
             }
         }
     }
@@ -376,6 +390,17 @@ mod tests {
         phone.say(r#"{"t":"share","text":"Room 12B\nsecond floor\u0007"}"#);
         let Report::Shared(from, text) = next(&|r| matches!(r, Report::Shared(..))) else { unreachable!() };
         assert_eq!((from.as_str(), text.as_str()), ("Pixel 8", "Room 12B\nsecond floor"));
+        // Directions from the phone's maps app, then their end.
+        phone.say(r#"{"t":"nav","app":"Maps","title":"250 m","text":"Turn left onto Main St\u0007"}"#);
+        let Report::PhoneNav(Some(d)) = next(&|r| matches!(r, Report::PhoneNav(Some(_)))) else { unreachable!() };
+        assert_eq!(
+            (d.next.as_str(), d.detail.as_str(), d.app.as_str(), d.phone.as_str()),
+            ("250 m", "Turn left onto Main St", "Maps", "Pixel 8")
+        );
+        phone.say(r#"{"t":"nav"}"#);
+        assert!(matches!(next(&|r| matches!(r, Report::PhoneNav(_))), Report::PhoneNav(None)));
+        phone.say(r#"{"t":"nav","app":"Waze","title":"In 300 m","text":"Keep right"}"#);
+        next(&|r| matches!(r, Report::PhoneNav(Some(_))));
         // A message from a newer app version is skipped, not fatal.
         phone.say(r#"{"t":"something_new","x":1}"#);
         phone.say(r#"{"t":"media"}"#);
@@ -384,6 +409,7 @@ mod tests {
         // Hanging up takes the phone's battery and music off the island.
         drop(phone);
         assert!(matches!(next(&|r| matches!(r, Report::DeviceGone(_))), Report::DeviceGone(id) if id == DEVICE_ID));
+        assert!(matches!(next(&|r| matches!(r, Report::PhoneNav(_))), Report::PhoneNav(None)), "its directions go too");
         assert!(!link.tell(&ToPhone::Ring), "nothing to tell with no phone connected");
     }
 

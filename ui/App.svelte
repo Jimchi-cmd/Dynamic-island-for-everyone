@@ -473,6 +473,7 @@
       | 'style'
       | 'shape'
       | 'motion'
+      | 'hud'
       | 'clock'
       | 'hours'
       | 'size'
@@ -1292,6 +1293,19 @@
               />
             </div>
           {/each}
+          <div class="net">
+            <span class="name">{tr("Volume and brightness look")}</span>
+            <Picker
+              label={tr("Volume and brightness look")}
+              value={islandPrefs?.hudStyle ?? 'bar'}
+              disabled={!islandPrefs}
+              options={[
+                { value: 'bar', label: tr(N('Bar')) },
+                { value: 'card', label: tr(N('Tall card')), hint: tr(N('a slider you can drag')) },
+              ]}
+              onchange={(v) => setLook('hud', v)}
+            />
+          </div>
           {#if info?.os === 'macos'}
             <p class="muted small">{tr("macOS doesn't let apps see brightness changes, so there's no brightness pop-up on a Mac.")}</p>
           {:else if info?.os === 'windows'}

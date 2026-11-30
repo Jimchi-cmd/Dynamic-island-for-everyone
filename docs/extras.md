@@ -25,6 +25,12 @@ How the island moves: `calm` (slower, never bounces), `normal` or `bouncy`:
 islet look motion bouncy
 ```
 
+The volume and brightness pop-ups as a bar beside the icon (`bar`), or as a tall card with a slider you can drag to change them (`card`; also in Settings → General → Pop-ups):
+
+```bash
+islet look hud card
+```
+
 ```bash
 islet look clock date
 ```

@@ -62,6 +62,6 @@ A one-hour drive with the card closed uses about 15 requests. A trip left runnin
 - Hand-off uses Google's documented [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) and Waze's documented [deep links](https://developers.google.com/waze/deeplinks). Neither needs a key.
 - Islet doesn't scrape or call private APIs of Google Maps or Waze.
 
-## Live turn-by-turn
+## Live turn-by-turn from your phone
 
-Mirroring the turn-by-turn instructions from a Maps or Waze session on your **phone** is planned as an Android companion (Phase 8). iOS does not allow it.
+With an Android phone paired ([phone.md](phone.md#your-phone-on-your-computers-island)), the directions Google Maps, Waze or another maps app shows on the phone also show on the computer's island: the next step at the side ("250 m") with an arrow for the turn, and, open, the step large with the rest under it. The phone's maps app runs the trip, so the card has no buttons; when it ends, the computer's own trip (if any) shows again. The phone sends only the words its maps app's notification shows, and the app has a **Directions** switch for it. iOS does not allow any of this.

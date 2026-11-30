@@ -57,7 +57,12 @@ pub fn start(sink: Sink) -> Sender<NavMsg> {
                     trip = Some(t);
                     last = None;
                     if let Some(t) = &trip {
-                        sink.send(Report::Navigation(Some(NavInfo { trip: t.clone(), route: None, error: None })));
+                        sink.send(Report::Navigation(Some(NavInfo {
+                            trip: t.clone(),
+                            route: None,
+                            error: None,
+                            phone: None,
+                        })));
                     }
                     next = Some(Instant::now());
                     continue;
@@ -97,7 +102,7 @@ pub fn start(sink: Sink) -> Sender<NavMsg> {
             };
             last = route.clone();
             let remaining = route.as_ref().map(|r| r.duration);
-            sink.send(Report::Navigation(Some(NavInfo { trip: t.clone(), route, error })));
+            sink.send(Report::Navigation(Some(NavInfo { trip: t.clone(), route, error, phone: None })));
             next = Some(Instant::now() + Duration::from_secs_f64(nav::refresh_interval(card_open, remaining)));
         }
     });

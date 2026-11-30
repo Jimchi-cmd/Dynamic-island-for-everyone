@@ -78,6 +78,9 @@ pub struct IslandPrefs {
     pub shape: String,
     /// How the island moves: "calm", "normal" or "bouncy" (see `MOTIONS`).
     pub motion: String,
+    /// How the volume and brightness pop-ups look: "bar" (a bar beside
+    /// the icon) or "card" (a tall slider to drag; see `HUD_STYLES`).
+    pub hud_style: String,
     /// What the empty island shows (see `CLOCK_FACES`).
     pub clock_face: String,
     /// 12- or 24-hour times: "auto" (as the system's language has it),
@@ -293,6 +296,9 @@ pub const SHAPES: [&str; 2] = ["pill", "notch"];
 /// as designed, or with more bounce.
 pub const MOTIONS: [&str; 3] = ["calm", "normal", "bouncy"];
 
+/// How the volume and brightness pop-ups look (`IslandPrefs::hud_style`).
+pub const HUD_STYLES: [&str; 2] = ["bar", "card"];
+
 /// What the empty island shows:
 /// - "time": 14:05
 /// - "date": Wed 4 · 14:05
@@ -345,6 +351,7 @@ impl Default for IslandPrefs {
             visualizer: true,
             shape: "pill".into(),
             motion: "normal".into(),
+            hud_style: "bar".into(),
             clock_face: "time".into(),
             clock_hours: "auto".into(),
             language: "auto".into(),

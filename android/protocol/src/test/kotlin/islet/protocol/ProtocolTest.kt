@@ -86,6 +86,11 @@ class ProtocolTest {
             """{"t":"media","title":"Song","artist":"Band","app":"Spotify","playing":true,"duration":200.000,"position":50.500}""",
             FromPhone.media("Song", "Band", "Spotify", true, 200.0, 50.5),
         )
+        assertEquals(
+            """{"t":"nav","app":"Maps","title":"250 m","text":"Turn left onto \"Main\" St"}""",
+            FromPhone.nav("Maps", "250 m", "Turn left onto \"Main\" St"),
+        )
+        assertEquals("""{"t":"nav","app":"","title":"","text":""}""", FromPhone.nav("", "", ""))
         assertEquals(ToPhone.Command("next"), ToPhone.parse("""{"t":"command","do":"next"}"""))
         assertEquals(ToPhone.Ok("My \"laptop\""), ToPhone.parse("""{"t":"ok","name":"My \"laptop\""}"""))
         assertEquals(ToPhone.Pong, ToPhone.parse("""{ "t" : "pong" }"""))

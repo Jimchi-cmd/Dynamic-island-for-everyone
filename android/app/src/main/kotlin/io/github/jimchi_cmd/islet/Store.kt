@@ -3,7 +3,7 @@ package io.github.jimchi_cmd.islet
 import android.content.Context
 import islet.protocol.Pairing
 
-/** What the app remembers: the paired computer and two switches. Kept in
+/** What the app remembers: the paired computer and what to send it. Kept in
  *  the app's private storage, which other apps can't read and which is
  *  left out of backups. */
 object Store {
@@ -11,6 +11,7 @@ object Store {
     private const val PAIRING = "pairing"
     private const val NOTES = "send_notes"
     private const val MEDIA = "send_media"
+    private const val NAV = "send_nav"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -27,6 +28,10 @@ object Store {
     fun sendNotes(context: Context) = prefs(context).getBoolean(NOTES, true)
 
     fun sendMedia(context: Context) = prefs(context).getBoolean(MEDIA, true)
+
+    fun sendNav(context: Context) = prefs(context).getBoolean(NAV, true)
+
+    fun setSendNav(context: Context, on: Boolean) = prefs(context).edit().putBoolean(NAV, on).apply()
 
     fun setSendNotes(context: Context, on: Boolean) = prefs(context).edit().putBoolean(NOTES, on).apply()
 

@@ -59,7 +59,7 @@ impl TravelMode {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Trip {
     /// Short name shown on the island ("Work"); defaults to the destination.
     #[serde(default)]
@@ -114,6 +114,41 @@ pub struct RouteInfo {
     /// The first instruction ("Turn left onto Kampala Road"), and its maneuver.
     pub first_step: Option<String>,
     pub maneuver: Option<String>,
+}
+
+/// Which way a turn goes, from the words of a maps app's notification
+/// ("Turn slight left onto…", "Make a U-turn"), as `maneuver_degrees`.
+/// English only: other languages get the plain navigation mark.
+pub fn turn_in_words(text: &str) -> Option<i16> {
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let has = |w: &str| words.contains(&w);
+    if lower.contains("u-turn") || lower.contains("u turn") || has("uturn") {
+        return Some(180);
+    }
+    let side = match (has("left"), has("right")) {
+        (true, false) => -1,
+        (false, true) => 1,
+        // Both ("keep left, then right") or neither: the first named.
+        (true, true) => {
+            if lower.find("left") < lower.find("right") {
+                -1
+            } else {
+                1
+            }
+        }
+        (false, false) => {
+            return (has("straight") || has("continue") || has("head")).then_some(0);
+        }
+    };
+    let degrees = if has("slight") || has("keep") || has("bear") || has("fork") || has("ramp") || has("exit") {
+        45
+    } else if has("sharp") {
+        135
+    } else {
+        90
+    };
+    Some(side * degrees)
 }
 
 /// Which way a maneuver goes, in degrees clockwise from straight ahead,
@@ -300,6 +335,20 @@ pub fn waze_url(trip: &Trip) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn turns_are_read_from_a_phone_notifications_words() {
+        assert_eq!(turn_in_words("Turn left onto Kampala Road"), Some(-90));
+        assert_eq!(turn_in_words("Turn slight right toward Entebbe"), Some(45));
+        assert_eq!(turn_in_words("Keep left at the fork"), Some(-45));
+        assert_eq!(turn_in_words("Sharp right"), Some(135));
+        assert_eq!(turn_in_words("Make a U-turn"), Some(180));
+        assert_eq!(turn_in_words("Continue onto Jinja Road"), Some(0));
+        assert_eq!(turn_in_words("Leftover Street"), None, "a word, not part of one");
+        assert_eq!(turn_in_words("250 m"), None);
+        assert_eq!(turn_in_words("Tournez à gauche"), None);
+    }
+
     use super::*;
 
     fn trip() -> Trip {

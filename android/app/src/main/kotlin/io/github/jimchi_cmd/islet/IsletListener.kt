@@ -20,6 +20,8 @@ import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
+import islet.island.NoteKind
+import islet.island.Notes
 import islet.protocol.FromPhone
 import islet.protocol.Link
 import islet.protocol.LinkListener
@@ -40,6 +42,10 @@ class IsletListener : NotificationListenerService(), LinkListener {
     private var controller: MediaController? = null
     private var lastMedia = ""
     private var lastBattery = ""
+
+    /** The maps app's notification being sent as directions, and what was last sent. */
+    private var navKey: String? = null
+    private var lastNav = ""
     private var watching = false
 
     /** Reply buttons of recent notifications, by the id the computer knows them by. */
@@ -203,6 +209,8 @@ class IsletListener : NotificationListenerService(), LinkListener {
             // Tell the computer where things stand.
             lastBattery = ""
             lastMedia = ""
+            lastNav = ""
+            resendNav()
             registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { sendBattery(it) }
             sendMedia()
         }
@@ -230,10 +238,12 @@ class IsletListener : NotificationListenerService(), LinkListener {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn != null) Isle.removed(sbn)
+        if (sbn != null && sbn.key == navKey) endNav()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn != null) Isle.posted(sbn)
+        if (sbn != null) directions(sbn)
         if (sbn == null || !Store.sendNotes(this)) return
         // Not our own, not the lasting ones (music players, downloads,
         // "app is running"), and not ones marked secret.
@@ -284,6 +294,45 @@ class IsletListener : NotificationListenerService(), LinkListener {
         if (!current.connected) return false
         post(FromPhone.share(text))
         return true
+    }
+
+    // ---- Directions -------------------------------------------------------------
+
+    /** A maps app's turn-by-turn notification, for the computer's island. */
+    private fun directions(sbn: StatusBarNotification) {
+        if (!Store.sendNav(this)) return
+        val facts = Isle.facts(sbn) ?: return
+        val kind = Notes.classify(facts, packageName)
+        if (kind !is NoteKind.Navigation) {
+            if (sbn.key == navKey) endNav()
+            return
+        }
+        navKey = sbn.key
+        sendNav(facts.app, kind.title.trim().take(80), kind.text.trim().take(200))
+    }
+
+    private fun sendNav(app: String, title: String, text: String) {
+        val key = "$app|$title|$text"
+        if (key == lastNav) return
+        lastNav = key
+        post(FromPhone.nav(app, title, text))
+    }
+
+    private fun endNav() {
+        navKey = null
+        sendNav("", "", "")
+    }
+
+    /** Just connected (or switched on): send the directions running now, if any. */
+    private fun resendNav() {
+        navKey = null
+        val shown = try {
+            activeNotifications.orEmpty()
+        } catch (e: SecurityException) {
+            emptyArray()
+        }
+        shown.forEach { directions(it) }
+        if (navKey == null) sendNav("", "", "")
     }
 
     // ---- Music --------------------------------------------------------------

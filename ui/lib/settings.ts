@@ -282,6 +282,8 @@ export interface IslandPrefs {
   shape: string;
   /** How the island moves: "calm", "normal" or "bouncy". */
   motion?: string;
+  /** The volume and brightness pop-ups: "bar" or "card" (a tall slider). */
+  hudStyle?: string;
   clockFace: string;
   /** "auto", "12" or "24". */
   clockHours: string;

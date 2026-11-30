@@ -3,7 +3,7 @@
 The Islet app for Android does two things, and you can use either or both:
 
 1. **An island on the phone itself:** a black pill round the front camera that grows to show what is going on, like the one on your computer. See [The island on your phone](#the-island-on-your-phone).
-2. **Your phone on your computer's island:** the phone's notifications, what is playing (with working play, next and previous buttons) and its battery level show on the computer. See [Pair](#pair).
+2. **Your phone on your computer's island:** the phone's notifications, what is playing (with working play, next and previous buttons), its maps app's directions and its battery level show on the computer. See [Pair](#pair).
 
 Everything is free. The app is open source, in the [`android`](../android) folder.
 
@@ -152,6 +152,7 @@ If the computer's firewall asks whether Islet may accept connections, allow it o
 
 - Play a song on the phone: it appears on the island. The island's play, next and previous buttons control the phone.
 - Send yourself a message: it pops up on the island.
+- Start directions in Google Maps or Waze: the next turn shows on the computer's island too.
 - Plug the phone in: the island shows it charging.
 
 ### Phone and computer together
@@ -172,7 +173,7 @@ For the Stop and Open buttons, allow Islet's notifications on the phone (Your co
 
 ## What is sent, and how it is protected
 
-- The phone sends notifications' app name, title and text, the playing song's title, artist and position, and the battery level. Ongoing notifications (music players, downloads), ones marked secret, and group summaries are not sent. The app has a switch each for notifications and music.
+- The phone sends notifications' app name, title and text, the playing song's title, artist and position, the words of a maps app's turn-by-turn notification, and the battery level. Other ongoing notifications (music players, downloads), ones marked secret, and group summaries are not sent. The app has a switch each for notifications, music and directions.
 - The phone and the computer talk directly over your network. Nothing goes through the internet, and there is no account or server.
 - Pairing: the computer makes a random 256-bit key and shows it in the QR code with its address. The key is kept in the computer's keychain and in the phone app's private storage, and nowhere else. Treat the QR code like a password.
 - Each connection derives its own key from the pairing key and fresh random numbers from both sides (HMAC-SHA-256). Every message is sealed with AES-256-GCM and carries a counter that only goes up, so a recorded message can't be replayed.

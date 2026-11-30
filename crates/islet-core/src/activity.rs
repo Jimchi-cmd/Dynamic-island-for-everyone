@@ -106,6 +106,35 @@ pub struct NavInfo {
     pub trip: crate::nav::Trip,
     pub route: Option<crate::nav::RouteInfo>,
     pub error: Option<String>,
+    /// Set when these are the paired phone's live directions (Google Maps
+    /// or Waze on the phone) rather than a trip the computer looks up.
+    pub phone: Option<PhoneDirections>,
+}
+
+/// Turn-by-turn directions running on the paired phone, as its maps app's
+/// notification words them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PhoneDirections {
+    /// The next step, as the notification's title says it ("250 m").
+    pub next: String,
+    /// The rest ("Turn left onto Main St", or the arrival time).
+    pub detail: String,
+    /// The maps app ("Maps", "Waze").
+    pub app: String,
+    /// The phone's name.
+    pub phone: String,
+}
+
+impl PhoneDirections {
+    /// As the island's navigation activity.
+    pub fn into_nav(self) -> NavInfo {
+        NavInfo { trip: crate::nav::Trip::default(), route: None, error: None, phone: Some(self) }
+    }
+
+    /// Which way the next turn goes, where the words say (English only).
+    pub fn turn(&self) -> Option<i16> {
+        crate::nav::turn_in_words(&self.detail).or_else(|| crate::nav::turn_in_words(&self.next))
+    }
 }
 
 /// A level change the island shows briefly (like the iPhone's volume HUD).
@@ -212,6 +241,9 @@ pub enum Report {
     Laptop(BatteryDevice),
     /// The active trip (None when navigation stops).
     Navigation(Option<NavInfo>),
+    /// The paired phone's turn-by-turn directions (None when they end or
+    /// the phone goes).
+    PhoneNav(Option<PhoneDirections>),
     /// An alarm started ringing (None when it stops or snoozes).
     Alarm(Option<crate::alarm::Alarm>),
     /// Wi-Fi / Bluetooth lists and connection progress.
@@ -417,6 +449,8 @@ pub struct Activities {
     system: Option<crate::sysmon::Stats>,
     note_until: f64,
     nav: Option<NavInfo>,
+    /// The phone's directions: shown instead of `nav` while they run.
+    phone_nav: Option<NavInfo>,
     media: Option<MediaInfo>,
     paused_since: Option<f64>,
     devices: HashMap<String, BatteryDevice>,
@@ -511,7 +545,14 @@ impl Activities {
         self.alarm.as_ref()
     }
 
+    /// The navigation the island shows: the phone's live directions while
+    /// they run, else the computer's own trip.
     pub fn nav(&self) -> Option<&NavInfo> {
+        self.phone_nav.as_ref().or(self.nav.as_ref())
+    }
+
+    /// The computer's own trip (the one it looks routes up for).
+    pub fn trip(&self) -> Option<&NavInfo> {
         self.nav.as_ref()
     }
 
@@ -582,6 +623,12 @@ impl Activities {
             Report::Navigation(n) => {
                 self.nav = n;
                 true
+            }
+            Report::PhoneNav(d) => {
+                let d = d.filter(|d| !d.next.trim().is_empty() || !d.detail.trim().is_empty()).map(|d| d.into_nav());
+                let changed = d != self.phone_nav;
+                self.phone_nav = d;
+                changed
             }
             Report::Alarm(a) => {
                 self.alarm = a;
@@ -740,7 +787,7 @@ impl Activities {
         if let Some((event, starts_at)) = &self.up_next {
             out.push(Live::Event { event: event.clone(), starts_at: *starts_at });
         }
-        if let Some(n) = &self.nav {
+        if let Some(n) = self.nav() {
             out.push(Live::Navigation(n.clone()));
         }
         let local =
@@ -787,6 +834,30 @@ impl Activities {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_phones_directions_come_before_the_computers_own_trip() {
+        let mut a = Activities::new();
+        let trip = crate::nav::Trip { destination: "Work".into(), ..Default::default() };
+        a.report(Report::Navigation(Some(NavInfo { trip: trip.clone(), route: None, error: None, phone: None })), 0.0);
+        let d = PhoneDirections {
+            next: "250 m".into(),
+            detail: "Turn left onto Main St".into(),
+            app: "Maps".into(),
+            phone: "Pixel".into(),
+        };
+        assert!(a.report(Report::PhoneNav(Some(d.clone())), 1.0));
+        assert!(!a.report(Report::PhoneNav(Some(d.clone())), 2.0), "the same words again change nothing");
+        assert!(matches!(a.live(2.0).as_slice(), [Live::Navigation(n)] if n.phone.as_ref() == Some(&d)));
+        assert_eq!(a.trip().map(|n| &n.trip), Some(&trip), "the computer's trip is still looked up");
+        assert_eq!(d.turn(), Some(-90));
+        // Empty words, or the phone going, end them; the trip shows again.
+        assert!(a.report(Report::PhoneNav(Some(PhoneDirections::default())), 3.0));
+        assert!(matches!(a.live(3.0).as_slice(), [Live::Navigation(n)] if n.phone.is_none()));
+        a.report(Report::PhoneNav(Some(d)), 4.0);
+        a.report(Report::PhoneNav(None), 5.0);
+        assert!(a.nav().is_some_and(|n| n.phone.is_none()));
+    }
 
     fn song(playing: bool) -> MediaInfo {
         MediaInfo {

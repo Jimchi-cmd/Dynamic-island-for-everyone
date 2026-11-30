@@ -1239,6 +1239,10 @@ class MainActivity : AppCompatActivity() {
                 Store.setSendMedia(this, it)
                 IsletListener.instance?.reload()
             })
+            s.add(kit.toggleRow(T.t("Directions"), T.t("From Google Maps, Waze and other maps apps."), Store.sendNav(this)) {
+                Store.setSendNav(this, it)
+                IsletListener.instance?.reload()
+            })
             if (!Together.mayNotify(this) && android.os.Build.VERSION.SDK_INT >= 33) {
                 s.add(kit.row(
                     T.t("Allow notifications"),

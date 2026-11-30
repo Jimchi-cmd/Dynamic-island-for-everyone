@@ -145,6 +145,17 @@ pub enum FromPhone {
         #[serde(default)]
         position: f64,
     },
+    /// Turn-by-turn directions from the phone's maps app, as its
+    /// notification words them: `title` is the next step ("250 m"),
+    /// `text` the rest ("Turn left onto Main St"). Both empty: they ended.
+    Nav {
+        #[serde(default)]
+        app: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        text: String,
+    },
     Ping,
 }
 
@@ -349,6 +360,11 @@ mod tests {
             matches!(m, FromPhone::Media { ref title, playing: true, duration, .. } if title == "Song" && duration == 0.0)
         );
         assert_eq!(serde_json::from_str::<FromPhone>(r#"{"t":"ping"}"#).unwrap(), FromPhone::Ping);
+        assert_eq!(
+            serde_json::from_str::<FromPhone>(r#"{"t":"nav","app":"Maps","title":"250 m","text":"Turn left"}"#)
+                .unwrap(),
+            FromPhone::Nav { app: "Maps".into(), title: "250 m".into(), text: "Turn left".into() }
+        );
         assert!(
             serde_json::from_str::<FromPhone>(r#"{"t":"shell","cmd":"rm"}"#).is_err(),
             "nothing else is understood"
