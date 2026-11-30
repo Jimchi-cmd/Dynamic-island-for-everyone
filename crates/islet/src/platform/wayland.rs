@@ -28,10 +28,7 @@ use smithay_client_toolkit::shell::wlr_layer::{
 use smithay_client_toolkit::shell::WaylandSurface;
 use smithay_client_toolkit::shm::slot::SlotPool;
 use smithay_client_toolkit::shm::{Shm, ShmHandler};
-use smithay_client_toolkit::{
-    delegate_compositor, delegate_data_device, delegate_layer, delegate_output, delegate_pointer, delegate_registry,
-    delegate_seat, delegate_shm, registry_handlers,
-};
+use smithay_client_toolkit::{delegate_dispatch2, delegate_registry, registry_handlers};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::sync::Arc;
 use std::time::Instant;
@@ -567,7 +564,7 @@ impl ProvidesRegistryState for Probe {
     registry_handlers![OutputState];
 }
 
-delegate_output!(Probe);
+delegate_dispatch2!(Probe);
 delegate_registry!(Probe);
 
 /// Output names (None without a layer-shell compositor, where the island
@@ -593,14 +590,9 @@ impl ProvidesRegistryState for State {
     registry_handlers![OutputState, SeatState];
 }
 
-delegate_compositor!(State);
-delegate_output!(State);
-delegate_shm!(State);
-delegate_seat!(State);
-delegate_pointer!(State);
-delegate_layer!(State);
+// One delegate for every protocol the toolkit handles (sctk 0.21).
+delegate_dispatch2!(State);
 delegate_registry!(State);
-delegate_data_device!(State);
 
 #[cfg(test)]
 mod tests {

@@ -16,10 +16,6 @@ updates:
         versions: [">=0.63"]
       - dependency-name: "windows-collections"
         versions: [">=0.4"]
-      # 0.21 redesigned its delegate macros: the Wayland backend needs a
-      # port first (tracked in docs/roadmap.md).
-      - dependency-name: "smithay-client-toolkit"
-        versions: [">=0.21"]
     commit-message: { prefix: "chore(deps)" }
   - package-ecosystem: npm
     directory: /
