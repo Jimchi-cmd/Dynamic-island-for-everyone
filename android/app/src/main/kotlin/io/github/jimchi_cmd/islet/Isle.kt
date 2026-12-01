@@ -266,6 +266,12 @@ object Isle {
     private const val EXTRA_DECLINE_INTENT = "android.declineIntent"
     private const val EXTRA_HANG_UP_INTENT = "android.hangUpIntent"
 
+    /** A call notification's answer, decline and hang-up buttons (Android 12+ CallStyle). */
+    fun callIntents(n: Notification): Triple<PendingIntent?, PendingIntent?, PendingIntent?> {
+        val x = n.extras
+        return Triple(intent(x, EXTRA_ANSWER_INTENT), intent(x, EXTRA_DECLINE_INTENT), intent(x, EXTRA_HANG_UP_INTENT))
+    }
+
     private fun intent(x: android.os.Bundle?, key: String): PendingIntent? = try {
         @Suppress("DEPRECATION")
         x?.getParcelable(key) as? PendingIntent

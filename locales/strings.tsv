@@ -1231,3 +1231,10 @@ Volume and brightness look	Aspecto de volumen y brillo	Apparence du volume et de
 Bar	Barra	Barre	Balken	Barra	Полоса	条形	バー	شريط	पट्टी
 Tall card	Tarjeta alta	Grande carte	Hohe Karte	Cartão alto	Высокая карточка	竖长卡片	縦長カード	بطاقة طويلة	लंबा कार्ड
 a slider you can drag	un control que puedes arrastrar	un curseur à faire glisser	ein Regler zum Ziehen	um controle para arrastar	ползунок, который можно тянуть	可拖动的滑块	ドラッグできるスライダー	شريط تمرير يمكنك سحبه	खींचने वाला स्लाइडर
+Incoming	Entrante	Entrant	Eingehend	Recebendo	Входящий	来电	着信	وارد	आने वाली
+Calling · {}	Llamando · {}	Appel · {}	Anruf · {}	Chamando · {}	Звонок · {}	来电 · {}	着信中 · {}	يتصل · {}	कॉल आ रही है · {}
+Answer on your phone	Contesta en tu teléfono	Répondez sur votre téléphone	Am Telefon annehmen	Atenda no seu telefone	Ответьте на телефоне	请在手机上接听	スマートフォンで応答してください	أجب على هاتفك	अपने फ़ोन पर जवाब दें
+Call from {} on {}	Llamada de {} en {}	Appel de {} sur {}	Anruf von {} auf {}	Chamada de {} no {}	Звонок от {} на {}	{}来电（{}）	{}からの着信（{}）	مكالمة من {} على {}	{} से कॉल, {} पर
+On a call with {}, {}	En llamada con {}, {}	En appel avec {}, {}	Im Gespräch mit {}, {}	Em chamada com {}, {}	Разговор с {}, {}	正在与{}通话，{}	{}と通話中、{}	في مكالمة مع {}، {}	{} के साथ कॉल पर, {}
+Unknown caller	Llamada desconocida	Appelant inconnu	Unbekannter Anrufer	Chamada desconhecida	Неизвестный абонент	未知来电	不明な発信者	متصل غير معروف	अज्ञात कॉलर
+Who is calling, with Answer and Decline on the computer	Quién llama, con Contestar y Rechazar en el ordenador	Qui appelle, avec Répondre et Refuser sur l'ordinateur	Wer anruft, mit Annehmen und Ablehnen am Computer	Quem está ligando, com Atender e Recusar no computador	Кто звонит, с кнопками «Ответить» и «Отклонить» на компьютере	来电者，并可在电脑上接听或拒接	発信者を表示し、コンピュータで応答・拒否できます	من المتصل، مع الرد والرفض على الكمبيوتر	कौन कॉल कर रहा है, कंप्यूटर पर जवाब दें और अस्वीकार करें के साथ

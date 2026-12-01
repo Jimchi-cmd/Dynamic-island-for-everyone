@@ -6,8 +6,9 @@
 
 use super::{debug_log, Sink};
 use islet_core::activity::{
-    BatteryDevice, DeviceKind, MediaCaps, MediaCommand, MediaInfo, Note, PhoneDirections, Report,
+    BatteryDevice, DeviceKind, MediaCaps, MediaCommand, MediaInfo, Note, PhoneCall, PhoneDirections, Report,
 };
+use islet_core::i18n::t as tr;
 use islet_core::phone::{Channel, FromPhone, Side, ToPhone, GREETING, KEY_LEN, MAX_FRAME, NONCE_LEN};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -110,6 +111,7 @@ fn gone(sink: &Sink) {
     sink.send(Report::DeviceGone(DEVICE_ID.into()));
     sink.send(Report::RemoteMedia(None));
     sink.send(Report::PhoneNav(None));
+    sink.send(Report::PhoneCall(None));
 }
 
 fn write_frame(stream: &mut TcpStream, frame: &[u8]) -> std::io::Result<()> {
@@ -219,6 +221,21 @@ fn serve(
             }
             FromPhone::Media { title, artist, app, playing, duration, position } => {
                 sink.send(Report::RemoteMedia(media(&phone, title, artist, app, playing, duration, position)));
+            }
+            FromPhone::Call { name, app, state, secs, answer, decline, hang_up } => {
+                let clip = |s: String, n: usize| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>();
+                let name = clip(name, 80);
+                let call = (state == "ringing" || state == "ongoing").then(|| PhoneCall {
+                    name: if name.trim().is_empty() { tr("Unknown caller").to_string() } else { name },
+                    phone: phone.clone(),
+                    app: clip(app, 40),
+                    ringing: state == "ringing",
+                    elapsed: if secs.is_finite() { secs.clamp(0.0, 24.0 * 3600.0) } else { 0.0 },
+                    answer,
+                    decline,
+                    hang_up,
+                });
+                sink.send(Report::PhoneCall(call));
             }
             FromPhone::Nav { app, title, text } => {
                 let clip = |s: String, n: usize| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>();
@@ -401,6 +418,17 @@ mod tests {
         assert!(matches!(next(&|r| matches!(r, Report::PhoneNav(_))), Report::PhoneNav(None)));
         phone.say(r#"{"t":"nav","app":"Waze","title":"In 300 m","text":"Keep right"}"#);
         next(&|r| matches!(r, Report::PhoneNav(Some(_))));
+        // A call rings, is answered, and ends; the island's buttons reach the phone.
+        phone.say(r#"{"t":"call","name":"Amina","app":"Phone","state":"ringing","answer":true,"decline":true}"#);
+        let Report::PhoneCall(Some(c)) = next(&|r| matches!(r, Report::PhoneCall(Some(_)))) else { unreachable!() };
+        assert!(c.ringing && c.answer && c.decline && !c.hang_up && c.name == "Amina" && c.phone == "Pixel 8");
+        assert!(link.tell(&ToPhone::Call { r#do: "answer".into() }));
+        assert_eq!(phone.hear(), ToPhone::Call { r#do: "answer".into() });
+        phone.say(r#"{"t":"call","name":"","state":"ongoing","secs":3.5,"hang_up":true}"#);
+        let Report::PhoneCall(Some(c)) = next(&|r| matches!(r, Report::PhoneCall(Some(_)))) else { unreachable!() };
+        assert!(!c.ringing && c.hang_up && c.elapsed == 3.5 && c.name == "Unknown caller");
+        phone.say(r#"{"t":"call","state":"ended"}"#);
+        assert!(matches!(next(&|r| matches!(r, Report::PhoneCall(_))), Report::PhoneCall(None)));
         // A message from a newer app version is skipped, not fatal.
         phone.say(r#"{"t":"something_new","x":1}"#);
         phone.say(r#"{"t":"media"}"#);
@@ -410,6 +438,7 @@ mod tests {
         drop(phone);
         assert!(matches!(next(&|r| matches!(r, Report::DeviceGone(_))), Report::DeviceGone(id) if id == DEVICE_ID));
         assert!(matches!(next(&|r| matches!(r, Report::PhoneNav(_))), Report::PhoneNav(None)), "its directions go too");
+        assert!(matches!(next(&|r| matches!(r, Report::PhoneCall(_))), Report::PhoneCall(None)), "and any call");
         assert!(!link.tell(&ToPhone::Ring), "nothing to tell with no phone connected");
     }
 

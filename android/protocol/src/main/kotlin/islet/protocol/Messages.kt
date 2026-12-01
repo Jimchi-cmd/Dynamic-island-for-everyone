@@ -47,10 +47,28 @@ object FromPhone {
     fun nav(app: String, title: String, text: String) =
         """{"t":"nav","app":${jsonString(app)},"title":${jsonString(title)},"text":${jsonString(text)}}"""
 
+    /**
+     * A phone call: `state` "ringing", "ongoing" or "ended"; `secs`, how long
+     * an answered call has lasted; and which buttons its notification has.
+     */
+    fun call(
+        name: String,
+        app: String,
+        state: String,
+        secs: Double = 0.0,
+        answer: Boolean = false,
+        decline: Boolean = false,
+        hangUp: Boolean = false,
+    ) = """{"t":"call","name":${jsonString(name)},"app":${jsonString(app)},"state":${jsonString(state)},""" +
+        """"secs":${number(secs)},"answer":$answer,"decline":$decline,"hang_up":$hangUp}"""
+
     const val PING = """{"t":"ping"}"""
 
     private fun number(v: Double) = if (v.isFinite() && v > 0) String.format(java.util.Locale.ROOT, "%.3f", v) else "0"
 }
+
+/** What the computer may ask of a call. */
+val CALL_ACTIONS = setOf("answer", "decline", "hang_up")
 
 /** The longest text sent either way (characters). */
 const val MAX_TEXT = 4000
@@ -73,6 +91,9 @@ sealed class ToPhone {
     /** Text or a link for the phone's clipboard. */
     data class Send(val text: String) : ToPhone()
 
+    /** Press a button on the phone's call: "answer", "decline" or "hang_up". */
+    data class Call(val action: String) : ToPhone()
+
     companion object {
         /** Null for anything this version doesn't know. */
         fun parse(json: String): ToPhone? {
@@ -84,6 +105,7 @@ sealed class ToPhone {
                 "reply" -> Reply(fields["id"] ?: return null, (fields["text"] ?: return null).take(MAX_TEXT))
                 "ring" -> Ring
                 "send" -> Send((fields["text"] ?: return null).take(MAX_TEXT))
+                "call" -> fields["do"]?.takeIf { it in CALL_ACTIONS }?.let { Call(it) }
                 else -> null
             }
         }

@@ -156,6 +156,26 @@ pub enum FromPhone {
         #[serde(default)]
         text: String,
     },
+    /// A phone call: `state` is "ringing", "ongoing" or "ended"; `secs`, how
+    /// long an ongoing call has lasted; `answer`, `decline` and `hang_up`,
+    /// which buttons the phone's call notification has (so the computer
+    /// can press them).
+    Call {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        app: String,
+        #[serde(default)]
+        state: String,
+        #[serde(default)]
+        secs: f64,
+        #[serde(default)]
+        answer: bool,
+        #[serde(default)]
+        decline: bool,
+        #[serde(default)]
+        hang_up: bool,
+    },
     Ping,
 }
 
@@ -182,6 +202,10 @@ pub enum ToPhone {
     /// Text or a link for the phone's clipboard.
     Send {
         text: String,
+    },
+    /// Press a button on the phone's call: "answer", "decline" or "hang_up".
+    Call {
+        r#do: String,
     },
 }
 
@@ -368,6 +392,17 @@ mod tests {
         assert!(
             serde_json::from_str::<FromPhone>(r#"{"t":"shell","cmd":"rm"}"#).is_err(),
             "nothing else is understood"
+        );
+        let m: FromPhone = serde_json::from_str(
+            r#"{"t":"call","name":"Amina","app":"Phone","state":"ringing","answer":true,"decline":true}"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(m, FromPhone::Call { ref name, answer: true, decline: true, hang_up: false, .. } if name == "Amina")
+        );
+        assert_eq!(
+            serde_json::to_string(&ToPhone::Call { r#do: "answer".into() }).unwrap(),
+            r#"{"t":"call","do":"answer"}"#
         );
         assert_eq!(
             serde_json::to_string(&ToPhone::Command { r#do: "next".into() }).unwrap(),

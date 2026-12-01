@@ -244,6 +244,8 @@ pub enum Report {
     /// The paired phone's turn-by-turn directions (None when they end or
     /// the phone goes).
     PhoneNav(Option<PhoneDirections>),
+    /// A call on the paired phone (None when it ends or the phone goes).
+    PhoneCall(Option<PhoneCall>),
     /// An alarm started ringing (None when it stops or snoozes).
     Alarm(Option<crate::alarm::Alarm>),
     /// Wi-Fi / Bluetooth lists and connection progress.
@@ -376,12 +378,53 @@ pub enum Live {
 /// microphone for a few seconds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
-    /// The app using the microphone ("" when the OS doesn't say: macOS).
+    /// The app using the microphone ("" when the OS doesn't say: macOS);
+    /// for a call on the paired phone, who is calling.
     pub app: String,
-    /// When the microphone came on (app clock).
+    /// When the microphone came on, or the phone call was answered (app clock).
     pub since: f64,
     /// The microphone's mute switch, once read.
     pub muted: Option<bool>,
+    /// Set for a call on the paired phone rather than on this computer.
+    pub phone: Option<PhoneCall>,
+}
+
+/// A call on the paired phone, as its call notification shows it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PhoneCall {
+    /// Who is calling (the notification's title).
+    pub name: String,
+    /// The phone's name.
+    pub phone: String,
+    /// The calling app ("Phone", "WhatsApp").
+    pub app: String,
+    /// Still ringing (else answered and going on).
+    pub ringing: bool,
+    /// Seconds an answered call has lasted, as the phone said.
+    pub elapsed: f64,
+    /// The buttons the phone's notification has, which the island offers.
+    pub answer: bool,
+    pub decline: bool,
+    pub hang_up: bool,
+}
+
+/// A button on a phone call's card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallButton {
+    Answer,
+    Decline,
+    HangUp,
+}
+
+impl CallButton {
+    /// Its name in the phone link (`ToPhone::Call`).
+    pub fn wire(self) -> &'static str {
+        match self {
+            CallButton::Answer => "answer",
+            CallButton::Decline => "decline",
+            CallButton::HangUp => "hang_up",
+        }
+    }
 }
 
 /// Requests for the microphone's mute switch.
@@ -451,6 +494,8 @@ pub struct Activities {
     nav: Option<NavInfo>,
     /// The phone's directions: shown instead of `nav` while they run.
     phone_nav: Option<NavInfo>,
+    /// A call on the paired phone.
+    phone_call: Option<Call>,
     media: Option<MediaInfo>,
     paused_since: Option<f64>,
     devices: HashMap<String, BatteryDevice>,
@@ -513,6 +558,11 @@ impl Activities {
 
     pub fn system(&self) -> Option<&crate::sysmon::Stats> {
         self.system.as_ref()
+    }
+
+    /// A call on the paired phone.
+    pub fn phone_call(&self) -> Option<&Call> {
+        self.phone_call.as_ref()
     }
 
     /// The call in progress (the microphone is on), shown or not yet.
@@ -624,6 +674,21 @@ impl Activities {
                 self.nav = n;
                 true
             }
+            Report::PhoneCall(c) => {
+                let call = c.map(|pc| {
+                    // Its start stays put while the state doesn't change (each
+                    // update's seconds arrive a little late).
+                    let since = match &self.phone_call {
+                        Some(old) if old.phone.as_ref().is_some_and(|o| o.ringing == pc.ringing) => old.since,
+                        _ if pc.ringing => t,
+                        _ => t - pc.elapsed.max(0.0),
+                    };
+                    Call { app: pc.name.clone(), since, muted: None, phone: Some(pc) }
+                });
+                let changed = call != self.phone_call;
+                self.phone_call = call;
+                changed
+            }
             Report::PhoneNav(d) => {
                 let d = d.filter(|d| !d.next.trim().is_empty() || !d.detail.trim().is_empty()).map(|d| d.into_nav());
                 let changed = d != self.phone_nav;
@@ -672,7 +737,7 @@ impl Activities {
                 let changed = self.privacy != p;
                 self.call = match (&p.mic, self.call.take()) {
                     (Some(apps), Some(c)) => Some(Call { app: call_app(apps), ..c }),
-                    (Some(apps), None) => Some(Call { app: call_app(apps), since: t, muted: None }),
+                    (Some(apps), None) => Some(Call { app: call_app(apps), since: t, muted: None, phone: None }),
                     (None, _) => None,
                 };
                 self.privacy = p;
@@ -757,6 +822,10 @@ impl Activities {
         if let Some(a) = &self.alarm {
             out.push(Live::Alarm(a.clone()));
         }
+        // A phone call matters more than any notice.
+        if let Some(c) = &self.phone_call {
+            out.push(Live::Call(c.clone()));
+        }
         if let Some((h, until)) = &self.hud {
             if t < *until {
                 out.push(Live::Hud(h.clone()));
@@ -834,6 +903,26 @@ impl Activities {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_phone_call_comes_first_and_keeps_its_start() {
+        let mut a = Activities::new();
+        a.report(Report::Timer(None), 0.0);
+        let ringing =
+            PhoneCall { name: "Amina".into(), ringing: true, answer: true, decline: true, ..Default::default() };
+        assert!(a.report(Report::PhoneCall(Some(ringing.clone())), 10.0));
+        assert!(matches!(&a.live(10.0)[..], [Live::Call(c)] if c.app == "Amina" && c.since == 10.0));
+        // Answered: it started a couple of seconds before the news arrived,
+        // and later updates don't move its start.
+        let on = PhoneCall { ringing: false, elapsed: 2.0, hang_up: true, ..ringing };
+        a.report(Report::PhoneCall(Some(on.clone())), 20.0);
+        assert_eq!(a.phone_call().map(|c| c.since), Some(18.0));
+        a.report(Report::PhoneCall(Some(PhoneCall { elapsed: 9.5, ..on })), 27.0);
+        assert_eq!(a.phone_call().map(|c| c.since), Some(18.0));
+        assert!(a.report(Report::PhoneCall(None), 30.0));
+        assert!(a.live(30.0).is_empty());
+        assert_eq!(CallButton::HangUp.wire(), "hang_up");
+    }
 
     #[test]
     fn the_phones_directions_come_before_the_computers_own_trip() {
@@ -986,7 +1075,9 @@ mod tests {
         assert!(a.live(11.0).is_empty(), "not for a moment's use");
         assert_eq!(a.next_change(11.0), Some(10.0 + CALL_AFTER));
         let live = a.live(14.0);
-        assert!(matches!(&live[..], [Live::Call(Call { app, since, muted: None })] if app == "Zoom" && *since == 10.0));
+        assert!(
+            matches!(&live[..], [Live::Call(Call { app, since, muted: None, .. })] if app == "Zoom" && *since == 10.0)
+        );
         a.report(Report::MicMuted(true), 15.0);
         assert!(matches!(&a.live(15.0)[..], [Live::Call(Call { muted: Some(true), .. })]));
         a.report(mic(&["Firefox"]), 20.0);

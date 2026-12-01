@@ -153,11 +153,13 @@ If the computer's firewall asks whether Islet may accept connections, allow it o
 - Play a song on the phone: it appears on the island. The island's play, next and previous buttons control the phone.
 - Send yourself a message: it pops up on the island.
 - Start directions in Google Maps or Waze: the next turn shows on the computer's island too.
+- Have someone call you: the computer's island opens with their name and **Answer** and **Decline**.
 - Plug the phone in: the island shows it charging.
 
 ### Phone and computer together
 
 - **Answer messages from the computer:** when a message that can be answered (WhatsApp, Messages and other chat apps with a reply button) arrives, the computer's island shows quick replies under it: tap one and it goes out from the phone. Choose your own four in Islet Settings → **Phone and computer together**, or type a reply there (or `islet phone reply "See you at 5"`).
+- **Calls on the computer:** when the phone rings, the computer's island opens with who is calling and **Answer** and **Decline**; they press the phone's own buttons, so you then talk on the phone (or the headset connected to it). Once answered, the island shows how long the call has lasted, with **Hang up**. The buttons are there when the call's notification has them (the phone app on Android 12 and later; WhatsApp and others where they offer them); otherwise the island just says who it is.
 - **Find your phone:** **Ring my phone** in Settings, in the island's right-click menu, or `islet phone ring`. The phone rings loudly at alarm volume, even on silent, until you tap **Stop**, open Islet, or a minute passes.
 - **Send to the phone:** type or paste in Settings → **Send to your phone** (or `islet phone send <text>`). It lands on the phone's clipboard, with a notification; a link opens with one tap.
 - **Send to the computer:** on the phone, **Share → Send to computer** (Islet) puts text or a link on the computer's clipboard, and the island says so.
@@ -173,7 +175,7 @@ For the Stop and Open buttons, allow Islet's notifications on the phone (Your co
 
 ## What is sent, and how it is protected
 
-- The phone sends notifications' app name, title and text, the playing song's title, artist and position, the words of a maps app's turn-by-turn notification, and the battery level. Other ongoing notifications (music players, downloads), ones marked secret, and group summaries are not sent. The app has a switch each for notifications, music and directions.
+- The phone sends notifications' app name, title and text, the playing song's title, artist and position, the words of a maps app's turn-by-turn notification, who is calling (and whether the call can be answered from the computer), and the battery level. Other ongoing notifications (music players, downloads), ones marked secret, and group summaries are not sent. The app has a switch each for notifications, music, directions and calls.
 - The phone and the computer talk directly over your network. Nothing goes through the internet, and there is no account or server.
 - Pairing: the computer makes a random 256-bit key and shows it in the QR code with its address. The key is kept in the computer's keychain and in the phone app's private storage, and nowhere else. Treat the QR code like a password.
 - Each connection derives its own key from the pairing key and fresh random numbers from both sides (HMAC-SHA-256). Every message is sealed with AES-256-GCM and carries a counter that only goes up, so a recorded message can't be replayed.

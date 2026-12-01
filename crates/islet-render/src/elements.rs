@@ -67,6 +67,8 @@ pub enum Icon {
     /// Two switches, one on and one off (Control Centre).
     Controls,
     /// A microphone; struck through when muted.
+    /// A telephone handset; `true`: lying down (hang up / decline).
+    Handset(bool),
     Mic(bool),
     /// A stopwatch: a dial with a button on top and a hand.
     Stopwatch,
@@ -413,6 +415,23 @@ impl IconPainter<'_> {
                 pb.line_to(tip, 12.0);
                 pb.line_to(tail, 18.5);
                 self.stroke(pb.finish(), 2.6);
+            }
+            Icon::Handset(down) => {
+                // A handset: ear and mouth pieces joined by a curved grip,
+                // on the diagonal; lying flat for hanging up.
+                let saved = self.ts;
+                if down {
+                    self.ts = self.ts.pre_concat(Transform::from_rotate_at(135.0, 12.0, 12.0));
+                }
+                let mut pb = PathBuilder::new();
+                pb.move_to(7.0, 6.0);
+                pb.quad_to(4.5, 17.5, 18.0, 17.0);
+                self.stroke(pb.finish(), 3.4);
+                let ear = rounded_rect(3.6, 3.2, 6.6, 4.6, 2.2);
+                let mouth = rounded_rect(15.8, 14.4, 4.6, 6.6, 2.2);
+                self.fill(ear);
+                self.fill(mouth);
+                self.ts = saved;
             }
             Icon::Mic(muted) => {
                 // A rounded capsule on a stand.
@@ -937,7 +956,9 @@ mod tests {
         p.pixels().iter().filter(|c| c.alpha() > 0).count()
     }
 
-    const ALL: [Icon; 59] = [
+    const ALL: [Icon; 61] = [
+        Icon::Handset(false),
+        Icon::Handset(true),
         Icon::Turn(0),
         Icon::Turn(-90),
         Icon::Turn(135),

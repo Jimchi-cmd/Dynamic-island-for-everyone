@@ -24,6 +24,9 @@ interface LinkListener {
 
     /** Text or a link sent from the computer. */
     fun onSend(text: String) {}
+
+    /** A button on the computer's call card: "answer", "decline" or "hang_up". */
+    fun onCallAction(action: String) {}
 }
 
 /**
@@ -162,6 +165,7 @@ class Link(private val pairing: Pairing, private val phoneName: String, private 
                     is ToPhone.Reply -> listener.onReply(msg.id, msg.text)
                     is ToPhone.Ring -> listener.onRing()
                     is ToPhone.Send -> listener.onSend(msg.text)
+                    is ToPhone.Call -> listener.onCallAction(msg.action)
                     else -> {} // pong, or something newer: nothing to do
                 }
             }

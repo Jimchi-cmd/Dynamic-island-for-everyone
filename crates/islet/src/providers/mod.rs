@@ -166,6 +166,15 @@ fn describe(r: &Report) -> String {
         ),
         Report::Navigation(None) => "navigation stopped".into(),
         // Where someone is going stays out of the log.
+        // Who is calling stays out of the log too.
+        Report::PhoneCall(c) => format!(
+            "phone call {}",
+            match c {
+                Some(c) if c.ringing => "ringing",
+                Some(_) => "ongoing",
+                None => "ended",
+            }
+        ),
         Report::PhoneNav(d) => format!("phone directions {}", if d.is_some() { "on" } else { "ended" }),
         Report::Alarm(Some(a)) => format!("alarm ringing: {:?} at {:02}:{:02}", a.title(), a.hour, a.minute),
         Report::Alarm(None) => "alarm stopped".into(),

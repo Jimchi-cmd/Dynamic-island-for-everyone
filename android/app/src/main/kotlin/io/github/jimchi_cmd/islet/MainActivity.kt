@@ -1243,6 +1243,10 @@ class MainActivity : AppCompatActivity() {
                 Store.setSendNav(this, it)
                 IsletListener.instance?.reload()
             })
+            s.add(kit.toggleRow(T.t("Calls"), T.t("Who is calling, with Answer and Decline on the computer"), Store.sendCalls(this)) {
+                Store.setSendCalls(this, it)
+                IsletListener.instance?.reload()
+            })
             if (!Together.mayNotify(this) && android.os.Build.VERSION.SDK_INT >= 33) {
                 s.add(kit.row(
                     T.t("Allow notifications"),

@@ -39,7 +39,7 @@ PICTURES = [
     ("pill-copied", os.path.join(LAPTOP, "promo-laptop-together"), 395),
 ]
 # Each reel, and the moment its poster shows (a full caption over the island).
-REELS = {"styles": 12.5, "together": 10.5, "phone-012": 15.8, "languages": 7.5}
+REELS = {"styles": 12.5, "together2": 10.0, "phone-012": 15.8, "languages": 7.5}
 
 
 def frame(folder, i):
@@ -71,29 +71,34 @@ def small_island(out):
 
 
 def new_picture(out):
-    """What's new in 0.12, from the phone's frames: the flashlight card, a new song, the hotspot."""
-    folder = os.path.join(PHONE, "phone-012")
+    """What's new: the phone on the computer, from the laptop's frames: the
+    phone's directions, a call ringing, and the tall volume card."""
+    folder = os.path.join(LAPTOP, "promo-laptop-together2")
 
     def cut(i):
         im = frame(folder, i)
         return im.crop(im.getbbox())
 
-    torch, song, hotspot = cut(400), cut(126), cut(225)
-    w, h = 760, 520
+    volume, directions, call = cut(425), cut(100), cut(230)
+    w, h = 860, 520
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    torch.thumbnail((260, 470), Image.LANCZOS)
-    img.alpha_composite(torch, (40, (h - torch.height) // 2))
-    right = 40 + torch.width + 36
-    song.thumbnail((w - right - 24, 120), Image.LANCZOS)
-    hotspot.thumbnail((w - right - 24, 130), Image.LANCZOS)
-    gap = 40
-    top = (h - song.height - hotspot.height - gap) // 2
-    img.alpha_composite(song, (right, top))
-    img.alpha_composite(hotspot, (right + (w - right - 24 - hotspot.width) // 2, top + song.height + gap))
+    volume.thumbnail((200, 470), Image.LANCZOS)
+    img.alpha_composite(volume, (30, (h - volume.height) // 2))
+    right = 30 + volume.width + 36
+    room = w - right - 24
+    # The same width for both cards, as they are on the screen.
+    k = min(room / directions.width, room / call.width, 440 / (directions.height + call.height))
+    directions = directions.resize((round(directions.width * k), round(directions.height * k)), Image.LANCZOS)
+    call = call.resize((round(call.width * k), round(call.height * k)), Image.LANCZOS)
+    gap = 34
+    top = (h - directions.height - call.height - gap) // 2
+    img.alpha_composite(directions, (right, top))
+    img.alpha_composite(call, (right, top + directions.height + gap))
     # Trimmed close round them, so they show big in their card.
     b = img.getbbox()
     img = img.crop((b[0] - 12, b[1] - 12, b[2] + 12, b[3] + 12))
     img.save(os.path.join(out, "new.webp"), "WEBP", quality=88, method=6)
+    return img.size
 
 
 def icon(size):
@@ -198,7 +203,7 @@ def main():
     if a.only:
         for name in a.only.split(","):
             if name == "new":
-                new_picture(a.out)
+                print("new.webp", new_picture(a.out))
             else:
                 reel(name, REELS[name], a.reels, a.out)
         return 0

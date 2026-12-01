@@ -91,6 +91,16 @@ class ProtocolTest {
             FromPhone.nav("Maps", "250 m", "Turn left onto \"Main\" St"),
         )
         assertEquals("""{"t":"nav","app":"","title":"","text":""}""", FromPhone.nav("", "", ""))
+        assertEquals(
+            """{"t":"call","name":"Amina","app":"Phone","state":"ringing","secs":0,"answer":true,"decline":true,"hang_up":false}""",
+            FromPhone.call("Amina", "Phone", "ringing", answer = true, decline = true),
+        )
+        assertEquals(
+            """{"t":"call","name":"","app":"","state":"ongoing","secs":12.500,"answer":false,"decline":false,"hang_up":true}""",
+            FromPhone.call("", "", "ongoing", 12.5, hangUp = true),
+        )
+        assertEquals(ToPhone.Call("hang_up"), ToPhone.parse("""{"t":"call","do":"hang_up"}"""))
+        assertNull(ToPhone.parse("""{"t":"call","do":"conference"}"""), "only the three buttons")
         assertEquals(ToPhone.Command("next"), ToPhone.parse("""{"t":"command","do":"next"}"""))
         assertEquals(ToPhone.Ok("My \"laptop\""), ToPhone.parse("""{"t":"ok","name":"My \"laptop\""}"""))
         assertEquals(ToPhone.Pong, ToPhone.parse("""{ "t" : "pong" }"""))

@@ -309,11 +309,19 @@ NEW.append(
                 (16.4, "Calm, normal or bouncy", "Pick how it moves")],
          also=["Hotspot & saver on the computer", "Download circle beside the pill", "Calm, normal or bouncy", "All free"])
 )
+NEW.append(
+    dict(name="together2", song_bar=109, frames="laptop:together2", tag="NEW · YOUR PHONE, ON YOUR COMPUTER", glow=(40, 210, 110), deep=(2, 20, 10), accent=(48, 209, 88), seed=10,
+         beats=[(0.6, "Directions on your computer", "From Google Maps on your phone"), (2.6, "Every turn, up top", "Big and clear when you look"),
+                (5.0, "Keep right", "It follows your phone"), (6.4, "Your phone is ringing", "Right on your computer"),
+                (8.6, "Answer in one click", "Or decline, or hang up"), (12.0, "Volume, tall", "Drag it up or down")],
+         also=["Brightness too", "Calls from WhatsApp", "A switch for each", "All free"])
+)
 NEW_FREE = ["Four layouts", "Your own photo", "Any tint colour", "Ten languages", "Phone + computer", "Quick replies"]
 for _f in NEW:
     _f["free"] = NEW_FREE
-# 0.12's own list.
-NEW[-1]["free"] = ["Flashlight on the island", "Hotspot & power saving", "Each new song", "Swipe to clear", "Calm or bouncy", "Phone + computer"]
+# 0.12's and the phone-and-computer reel's own lists.
+NEW[-1]["free"] = ["Phone directions", "Answer calls", "Tall volume card", "Tall brightness card", "Ten languages", "Phone + computer"]
+NEW[-2]["free"] = ["Flashlight on the island", "Hotspot & power saving", "Each new song", "Swipe to clear", "Calm or bouncy", "Phone + computer"]
 
 FREE_ITEMS = ["Glass & tinted looks", "Album-colour glow", "Stopwatch & world clocks", "Quick notes & to-do", "Your own shortcuts", "Clock faces"]
 URL = "github.com/Jimchi-cmd/Dynamic-island-for-everyone"

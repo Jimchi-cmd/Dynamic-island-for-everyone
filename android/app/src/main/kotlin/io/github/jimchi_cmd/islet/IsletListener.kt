@@ -1,6 +1,7 @@
 package io.github.jimchi_cmd.islet
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -42,6 +43,11 @@ class IsletListener : NotificationListenerService(), LinkListener {
     private var controller: MediaController? = null
     private var lastMedia = ""
     private var lastBattery = ""
+
+    /** The call notification being sent, its buttons, and what was last sent. */
+    private var callKey: String? = null
+    private var callButtons = CallButtons(null, null, null)
+    private var lastCall = ""
 
     /** The maps app's notification being sent as directions, and what was last sent. */
     private var navKey: String? = null
@@ -211,6 +217,8 @@ class IsletListener : NotificationListenerService(), LinkListener {
             lastMedia = ""
             lastNav = ""
             resendNav()
+            lastCall = ""
+            resendCall()
             registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { sendBattery(it) }
             sendMedia()
         }
@@ -239,11 +247,13 @@ class IsletListener : NotificationListenerService(), LinkListener {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn != null) Isle.removed(sbn)
         if (sbn != null && sbn.key == navKey) endNav()
+        if (sbn != null && sbn.key == callKey) endCall()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn != null) Isle.posted(sbn)
         if (sbn != null) directions(sbn)
+        if (sbn != null) call(sbn)
         if (sbn == null || !Store.sendNotes(this)) return
         // Not our own, not the lasting ones (music players, downloads,
         // "app is running"), and not ones marked secret.
@@ -335,6 +345,81 @@ class IsletListener : NotificationListenerService(), LinkListener {
         if (navKey == null) sendNav("", "", "")
     }
 
+    // ---- Calls ------------------------------------------------------------------
+
+    /** A call notification's buttons, which the computer can press. */
+    private data class CallButtons(val answer: PendingIntent?, val decline: PendingIntent?, val hangUp: PendingIntent?)
+
+    /** A call ringing or going on, for the computer's island. */
+    private fun call(sbn: StatusBarNotification) {
+        if (!Store.sendCalls(this)) return
+        val facts = Isle.facts(sbn) ?: return
+        val kind = Notes.classify(facts, packageName)
+        if (kind !is NoteKind.Call) {
+            if (sbn.key == callKey) endCall()
+            return
+        }
+        val n = sbn.notification ?: return
+        // CallStyle's own buttons, else the notification's buttons by their names.
+        val (answer, decline, hangUp) = Isle.callIntents(n)
+        fun named(words: List<String>) = n.actions.orEmpty().firstOrNull { a ->
+            val title = a.title?.toString()?.lowercase().orEmpty()
+            a.actionIntent != null && words.any { title.contains(it) }
+        }?.actionIntent
+        callButtons = if (kind.incoming) {
+            CallButtons(answer ?: named(ANSWER_WORDS), decline ?: named(DECLINE_WORDS), null)
+        } else {
+            CallButtons(null, null, hangUp ?: decline ?: named(HANG_UP_WORDS))
+        }
+        callKey = sbn.key
+        val secs = if (!kind.incoming && kind.since > 0) (System.currentTimeMillis() - kind.since) / 1000.0 else 0.0
+        sendCall(kind.name.take(80), facts.app, if (kind.incoming) "ringing" else "ongoing", secs)
+    }
+
+    private fun sendCall(name: String, app: String, state: String, secs: Double) {
+        val b = callButtons
+        // The same call in the same state isn't news (its clock is the computer's to keep).
+        val key = "$name|$app|$state|${b.answer != null}|${b.decline != null}|${b.hangUp != null}"
+        if (key == lastCall) return
+        lastCall = key
+        post(FromPhone.call(name, app, state, secs, b.answer != null, b.decline != null, b.hangUp != null))
+    }
+
+    private fun endCall() {
+        callKey = null
+        callButtons = CallButtons(null, null, null)
+        sendCall("", "", "ended", 0.0)
+    }
+
+    /** Just connected (or switched on): send the call going on now, if any. */
+    private fun resendCall() {
+        callKey = null
+        val shown = try {
+            activeNotifications.orEmpty()
+        } catch (e: SecurityException) {
+            emptyArray()
+        }
+        shown.forEach { call(it) }
+        if (callKey == null) endCall()
+    }
+
+    override fun onCallAction(action: String) {
+        main.post {
+            val b = callButtons
+            val intent = when (action) {
+                "answer" -> b.answer
+                "decline" -> b.decline
+                "hang_up" -> b.hangUp
+                else -> null
+            } ?: return@post
+            try {
+                intent.send()
+            } catch (e: PendingIntent.CanceledException) {
+                // The call ended meanwhile.
+            }
+        }
+    }
+
     // ---- Music --------------------------------------------------------------
 
     /** Follow the session that is playing, or else the first one. */
@@ -402,6 +487,10 @@ class IsletListener : NotificationListenerService(), LinkListener {
     }
 
     companion object {
+        private val ANSWER_WORDS = listOf("answer", "accept")
+        private val DECLINE_WORDS = listOf("decline", "reject")
+        private val HANG_UP_WORDS = listOf("hang up", "end call", "end")
+
         /** The running service, if Android has started it. */
         @Volatile var instance: IsletListener? = null
     }

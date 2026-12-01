@@ -54,6 +54,16 @@ cd android && ISLET_PROMO=new-phone gradle :app:testDebugUnitTest --tests '*Prom
 python3 scripts/promo/make-reels.py --new --out promo-videos [--song your-song.mp3]
 ```
 
+`together2` shows the phone on the computer: Google Maps directions from the phone (open, then the next turn), a call ringing and answered from the computer, and the tall volume card dragged up:
+
+```bash
+ISLET_PROMO_REEL=together2 ISLET_PROMO_DIR=$PWD/build/promo-laptop-together2 cargo test -p islet --bin islet promo_frames
+```
+
+```bash
+python3 scripts/promo/make-reels.py --only together2 --out promo-videos
+```
+
 `phone-012` shows 0.12: a notification springing out of the island and swiped away, the new-song pop-up, the hotspot and power saving, the flashlight card with its beam, and the bouncy animation:
 
 ```bash

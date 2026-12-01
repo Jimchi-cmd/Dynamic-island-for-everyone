@@ -6,7 +6,9 @@ use crate::content::{
     self, AlarmControl, ClockRow, ConnHit, Control, NavControl, Panel, StopwatchControl, TimerControl, TIMER_ALARM_ID,
 };
 use crate::platform::{Button, Event, Key};
-use islet_core::activity::{Activities, Call, Hud, Live, MediaCommand, MediaInfo, MicCommand, NavInfo, Report};
+use islet_core::activity::{
+    Activities, Call, CallButton, Hud, Live, MediaCommand, MediaInfo, MicCommand, NavInfo, Report,
+};
 use islet_core::alarm::{Alarm, AlarmClock, AlarmEvent};
 use islet_core::clock::{secs_to_next_minute, LocalTime};
 use islet_core::connectivity::{BtState, ConnCommand, ConnUpdate, Radio, WifiState};
@@ -408,6 +410,8 @@ pub struct App {
     /// The Wi-Fi state has been read once: from then on a new network is news.
     wifi_seen: bool,
     call_press: bool,
+    /// A phone call's button being pressed.
+    call_button: Option<CallButton>,
     /// The Join button being pressed on the agenda card (its link).
     join_press: Option<String>,
 }
@@ -527,6 +531,7 @@ impl App {
             front_app: String::new(),
             placement: Default::default(),
             call_press: false,
+            call_button: None,
             join_press: None,
         };
         app.anim_region = app.target_bounds();
@@ -1275,8 +1280,41 @@ impl App {
     /// Is (x, y) on the call card's mute button?
     fn call_mute_at(&self, x: f64, y: f64, t: f64) -> bool {
         self.island.presentation().is_open()
-            && matches!(self.open_content(&self.live(t)), OpenContent::Call(_))
+            && matches!(self.open_content(&self.live(t)), OpenContent::Call(c) if c.phone.is_none())
             && content::call_mute_button(self.card_rect(t)).contains(x, y)
+    }
+
+    /// The phone call's button (answer, decline, hang up) under (x, y).
+    fn call_button_at(&self, x: f64, y: f64, t: f64) -> Option<CallButton> {
+        if !self.island.presentation().is_open() {
+            return None;
+        }
+        let OpenContent::Call(Call { phone: Some(pc), .. }) = self.open_content(&self.live(t)) else { return None };
+        content::phone_call_buttons(self.card_rect(t), &pc).into_iter().find(|(r, _)| r.contains(x, y)).map(|(_, b)| b)
+    }
+
+    /// A call on the paired phone started, was answered or ended: it opens
+    /// the island while it rings, and the card goes when the call does.
+    fn phone_call_changed(&mut self, r: Report, t: f64) -> bool {
+        let ringing = |c: Option<&Call>| c.and_then(|c| c.phone.as_ref()).is_some_and(|p| p.ringing);
+        let was_ringing = ringing(self.activities.phone_call());
+        let was_shown = self.island.presentation().is_open()
+            && matches!(self.open_content(&self.live(t)), OpenContent::Call(Call { phone: Some(_), .. }));
+        let changed = self.activities.report(r, t);
+        let mut redraw = self.sync_live(t) || changed;
+        let now = self.activities.phone_call().cloned();
+        match now {
+            Some(_) if ringing(now.as_ref()) && !was_ringing && !self.island.presentation().is_open() => {
+                self.home = false;
+                self.panel = None;
+                redraw |= self.signal(Signal::Click, t);
+            }
+            // Answered: the card steps back to the small island in a moment.
+            Some(_) if was_ringing && !ringing(now.as_ref()) && !self.hovered => self.left_open_at = Some(t),
+            None if was_shown => redraw |= self.signal(Signal::Escape, t),
+            _ => {}
+        }
+        redraw
     }
 
     /// Mute or unmute the microphone: shown at once, applied by the OS.
@@ -1771,6 +1809,13 @@ impl App {
                 _ => "Islet".to_string(),
             },
             Some(Live::Alarm(a)) => tf("Alarm ringing: {}", &[&a.title()]),
+            Some(Live::Call(Call { phone: Some(pc), since, .. })) => {
+                if pc.ringing {
+                    tf("Call from {} on {}", &[&pc.name, &pc.phone])
+                } else {
+                    tf("On a call with {}, {}", &[&pc.name, &content::format_duration(t - since)])
+                }
+            }
             Some(Live::Call(c)) => {
                 let mut s = if c.app.is_empty() {
                     tf("On a call, {}", &[&content::format_duration(t - c.since)])
@@ -2470,6 +2515,9 @@ impl App {
                 return false;
             }
         }
+        if let Report::PhoneCall(_) = &r {
+            return self.phone_call_changed(r, t);
+        }
         let changed = self.activities.report(r, t);
         self.sync_live(t) || changed
     }
@@ -2487,7 +2535,8 @@ impl App {
     fn live(&self, t: f64) -> Vec<Live> {
         let mut v = self.activities.live(t);
         if !self.prefs.calls {
-            v.retain(|l| !matches!(l, Live::Call(_)));
+            // (The phone's calls still show: this is about the microphone.)
+            v.retain(|l| !matches!(l, Live::Call(c) if c.phone.is_none()));
         }
         // Pop-ups paused from the menu, or held while a focus round runs:
         // brief notices wait, lasting things stay.
@@ -3389,6 +3438,10 @@ impl App {
                     self.call_press = true;
                     return true;
                 }
+                if let Some(b) = self.call_button_at(x, y, t) {
+                    self.call_button = Some(b);
+                    return true;
+                }
                 if let Some(link) = self.join_at(x, y, t) {
                     self.join_press = Some(link);
                     return true;
@@ -3436,6 +3489,13 @@ impl App {
                     self.hud_drag_to(tune, y, t);
                     if tune == content::Tune::Brightness {
                         self.brightness_out = self.brightness;
+                    }
+                    return true;
+                }
+                if let Some(b) = self.call_button.take() {
+                    if self.call_button_at(x, y, t) == Some(b) {
+                        self.ui_actions
+                            .push(UiAction::Phone(islet_core::phone::ToPhone::Call { r#do: b.wire().into() }));
                     }
                     return true;
                 }
@@ -6936,6 +6996,115 @@ mod tests {
         })
     }
 
+    fn ringing_call() -> islet_core::activity::PhoneCall {
+        islet_core::activity::PhoneCall {
+            name: "Amina Nakato".into(),
+            phone: "Galaxy S24".into(),
+            app: "Phone".into(),
+            ringing: true,
+            elapsed: 0.0,
+            answer: true,
+            decline: true,
+            hang_up: false,
+        }
+    }
+
+    #[test]
+    fn a_call_on_the_phone_opens_the_island_and_its_buttons_reach_the_phone() {
+        use islet_core::activity::{CallButton, PhoneCall};
+        use islet_core::phone::ToPhone;
+        let mut engine = TextEngine::new();
+        let mut app = App::new(Demo::None, false);
+        app.report(Report::Media(Some(song(true))), 0.0);
+        app.tick(1.0);
+        app.report(Report::PhoneCall(Some(ringing_call())), 2.0);
+        assert!(app.island.presentation().is_open(), "a ringing call opens the island by itself");
+        let words = texts(&app, 3.0, &mut engine);
+        for want in ["Amina Nakato", "Calling · Galaxy S24", "A"] {
+            assert!(words.iter().any(|w| w == want), "{want} in {words:?}");
+        }
+        let buttons = content::phone_call_buttons(app.card_rect(3.0), &ringing_call());
+        assert_eq!(buttons.iter().map(|(_, b)| *b).collect::<Vec<_>>(), [CallButton::Answer, CallButton::Decline]);
+        app.take_ui_actions();
+        press(&mut app, buttons[0].0, 3.0);
+        assert_eq!(app.take_ui_actions(), vec![UiAction::Phone(ToPhone::Call { r#do: "answer".into() })]);
+        assert!(app.island.presentation().is_open(), "pressing a button doesn't close the card");
+
+        // Answered: hang up instead, and the card steps back after a moment.
+        let on = PhoneCall { ringing: false, elapsed: 1.0, hang_up: true, ..ringing_call() };
+        app.report(Report::PhoneCall(Some(on.clone())), 4.0);
+        let words = texts(&app, 4.0, &mut engine);
+        assert!(words.iter().any(|w| w == "0:01 · Galaxy S24"), "{words:?}");
+        let buttons = content::phone_call_buttons(app.card_rect(4.0), &on);
+        assert_eq!(buttons.iter().map(|(_, b)| *b).collect::<Vec<_>>(), [CallButton::HangUp]);
+        app.tick(4.0 + islet_core::island::AUTO_COLLAPSE_SECS + 0.5);
+        assert!(!app.island.presentation().is_open());
+        // With music playing too, the call keeps the pill and the music buds off.
+        assert_eq!(app.presentation(), Minimal);
+        let handset = app
+            .elements(12.0, &mut engine)
+            .iter()
+            .any(|e| matches!(e, Element::Icon { icon: Icon::Handset(false), .. }));
+        assert!(handset);
+        assert!(app.accessibility(12.0).label.contains("On a call with Amina Nakato"));
+
+        // It ends: the music is back.
+        app.report(Report::PhoneCall(None), 13.0);
+        assert!(matches!(app.live(13.0).first(), Some(Live::Media(_))));
+    }
+
+    #[test]
+    fn a_call_that_ends_while_ringing_closes_its_card() {
+        let mut app = App::new(Demo::None, false);
+        app.set_prefs(IslandPrefs { calls: false, ..IslandPrefs::default() });
+        app.report(Report::PhoneCall(Some(ringing_call())), 1.0);
+        assert!(app.island.presentation().is_open(), "the phone's calls show even with the microphone call off");
+        app.report(Report::PhoneCall(None), 3.0);
+        assert!(!app.island.presentation().is_open());
+        // A notification with no buttons to press says where to answer.
+        let mut engine = TextEngine::new();
+        let bare = islet_core::activity::PhoneCall { answer: false, decline: false, ..ringing_call() };
+        app.report(Report::PhoneCall(Some(bare)), 4.0);
+        assert!(texts(&app, 5.0, &mut engine).iter().any(|w| w == "Answer on your phone"));
+    }
+
+    /// A phone call on the laptop island, for visual review:
+    /// `ISLET_CALL_SHEET=/path/out.png cargo test -p islet call_sheet`
+    #[test]
+    fn call_sheet() {
+        let Some(out) = std::env::var_os("ISLET_CALL_SHEET") else { return };
+        use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
+        let mut engine = TextEngine::new();
+        let on = islet_core::activity::PhoneCall { ringing: false, elapsed: 83.0, hang_up: true, ..ringing_call() };
+        // (call, open?, crop height)
+        let cells = [(ringing_call(), true, 170u32), (on.clone(), true, 170), (on, false, 60)];
+        let cw = WINDOW.0 as u32;
+        let mut sheet = Pixmap::new(cw, cells.iter().map(|c| c.2).sum()).unwrap();
+        sheet.fill(Color::from_rgba8(60, 62, 72, 255));
+        let mut y = 0;
+        for (call, open, h) in cells {
+            let mut a = App::new(Demo::None, false);
+            a.set_time(NOW, 0.0);
+            let ringing = call.ringing;
+            a.report(Report::PhoneCall(Some(call)), 0.0);
+            if !open {
+                a.signal(Signal::Escape, 0.0);
+            } else if !ringing {
+                click(&mut a, 0.5);
+            }
+            let t = 5.0;
+            let mut cell = Pixmap::new(cw, WINDOW.1 as u32).unwrap();
+            let frame = a.frame(t);
+            islet_render::draw(&mut cell, &frame, 1.0);
+            let clip = islet_render::clip_mask(&frame, cw, WINDOW.1 as u32, 1.0);
+            let els = a.elements(t, &mut engine);
+            islet_render::elements::draw_elements(&mut cell, &els, &mut engine, 1.0, clip.as_ref());
+            sheet.draw_pixmap(0, y, cell.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            y += h as i32;
+        }
+        sheet.save_png(out).unwrap();
+    }
+
     fn card_hud_app() -> App {
         let mut app = App::new(Demo::None, false);
         app.set_prefs(IslandPrefs { hud_style: "card".into(), ..IslandPrefs::default() });
@@ -8726,6 +8895,93 @@ mod tests {
                     steps.push((2.2 + 1.6 * i as f64, Box::new(speak(code))));
                 }
                 (17.0, steps)
+            }
+            "together2" => {
+                // 0.14 and 0.15: the phone's directions, a call answered from
+                // the computer, and the tall volume card.
+                use islet_core::activity::{PhoneCall, PhoneDirections};
+                app.set_prefs(IslandPrefs { hud_style: "card".into(), ..lyrics_on() });
+                let steer = |next: &'static str, detail: &'static str| {
+                    move |a: &mut App, t: f64| {
+                        let d = PhoneDirections {
+                            next: next.into(),
+                            detail: detail.into(),
+                            app: "Maps".into(),
+                            phone: "My phone".into(),
+                        };
+                        a.report(Report::PhoneNav(Some(d)), t);
+                    }
+                };
+                let call = PhoneCall {
+                    name: "Amina Nakato".into(),
+                    phone: "My phone".into(),
+                    app: "Phone".into(),
+                    ringing: true,
+                    elapsed: 0.0,
+                    answer: true,
+                    decline: true,
+                    hang_up: false,
+                };
+                let ring = {
+                    let call = call.clone();
+                    move |a: &mut App, t: f64| {
+                        a.report(Report::PhoneCall(Some(call.clone())), t);
+                    }
+                };
+                let answer = {
+                    let call = call.clone();
+                    move |a: &mut App, t: f64| {
+                        if let Some((r, _)) = content::phone_call_buttons(a.card_rect(t), &call).first() {
+                            press(a, *r, t);
+                        }
+                        let on = PhoneCall { ringing: false, hang_up: true, ..call.clone() };
+                        a.report(Report::PhoneCall(Some(on)), t + 0.2);
+                    }
+                };
+                let hang_up = |a: &mut App, t: f64| {
+                    a.report(Report::PhoneCall(None), t);
+                };
+                let volume = |a: &mut App, t: f64| {
+                    a.report(Report::Hud(Hud::Volume { level: 0.35, muted: false }), t);
+                };
+                let grab = |a: &mut App, t: f64| {
+                    let s = content::hud_card_slider(a.settled_pill());
+                    a.handle(
+                        Event::PointerDown { x: s.x + s.w / 2.0, y: s.bottom() - s.h * 0.35, button: Button::Primary },
+                        t,
+                    );
+                };
+                let slide = |to: f64| {
+                    move |a: &mut App, t: f64| {
+                        let s = content::hud_card_slider(a.settled_pill());
+                        a.handle(Event::PointerMove { x: s.x + s.w / 2.0, y: s.bottom() - s.h * to }, t);
+                    }
+                };
+                let release = |a: &mut App, t: f64| {
+                    let s = content::hud_card_slider(a.settled_pill());
+                    a.handle(
+                        Event::PointerUp { x: s.x + s.w / 2.0, y: s.bottom() - s.h * 0.85, button: Button::Primary },
+                        t,
+                    );
+                };
+                (
+                    17.0,
+                    vec![
+                        (0.8, Box::new(steer("250 m", "Turn left onto Kampala Road")) as Step),
+                        (2.4, Box::new(click)),
+                        (4.6, Box::new(escape)),
+                        (5.2, Box::new(steer("100 m", "Keep right onto Jinja Road"))),
+                        (6.4, Box::new(ring)),
+                        (8.6, Box::new(answer)),
+                        (10.6, Box::new(escape)),
+                        (11.4, Box::new(hang_up)),
+                        (12.0, Box::new(volume)),
+                        (12.6, Box::new(grab)),
+                        (13.0, Box::new(slide(0.5))),
+                        (13.3, Box::new(slide(0.7))),
+                        (13.6, Box::new(release)),
+                    ],
+                )
             }
             "together" => {
                 // The phone and the computer together: a message answered, the phone rung, a copy shared.

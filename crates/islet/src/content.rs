@@ -2,7 +2,8 @@
 //! (docs/design-spec.md §3). Pure layout: rects in, display list out.
 
 use islet_core::activity::{
-    BatteryDevice, Call, Custom, DeviceKind, Hud, Live, MediaInfo, NavInfo, Note, Part, PeekReason, PhoneDirections,
+    BatteryDevice, Call, CallButton, Custom, DeviceKind, Hud, Live, MediaInfo, NavInfo, Note, Part, PeekReason,
+    PhoneCall, PhoneDirections,
 };
 use islet_core::alarm::{self, Alarm};
 use islet_core::clock::{format_date, format_time, LocalTime};
@@ -1068,6 +1069,27 @@ pub fn compact(pill: Rect, live: &Live, t: f64, o: f32, engine: &mut TextEngine)
             v.extend(waveform(right - 31.0, cy, 4, t, m.playing, tint, o));
             v
         }
+        Live::Call(Call { phone: Some(pc), since, .. }) => {
+            // The phone's call: a green handset and who it is; "Incoming"
+            // while it rings, then how long it has lasted.
+            let style = TextStyle { size: 13.5, weight: 600, opacity: o, ..TextStyle::default() };
+            let side =
+                TextStyle { size: 13.5, weight: 600, opacity: o, color: GREEN, tabular: true, align: Align::Right };
+            let label = if pc.ringing { tr("Incoming").to_string() } else { format_duration(t - since) };
+            let room = (right - x) - 38.0 - engine.measure(&label, &side) - 22.0;
+            vec![
+                Element::Icon {
+                    icon: Icon::Handset(false),
+                    x: x + 10.0,
+                    y: cy - 10.0,
+                    size: 20.0,
+                    color: GREEN,
+                    opacity: o,
+                },
+                text(engine.ellipsize(&pc.name, &style, room), style, x + 36.0, cy + 4.5),
+                text(label, side, right - 14.0, cy + 4.5),
+            ]
+        }
         Live::Call(c) => {
             let muted = c.muted == Some(true);
             let color = if muted { RED } else { ORANGE };
@@ -1299,6 +1321,14 @@ pub fn minimal(
                 image: m.art.clone(),
                 opacity: o,
             }),
+            Live::Call(Call { phone: Some(_), .. }) => v.push(Element::Icon {
+                icon: Icon::Handset(false),
+                x: b.x - 9.0,
+                y: b.y - 9.0,
+                size: 18.0,
+                color: GREEN,
+                opacity: o,
+            }),
             Live::Call(c) => v.push(Element::Icon {
                 icon: Icon::Mic(c.muted == Some(true)),
                 x: b.x - 9.0,
@@ -1314,6 +1344,16 @@ pub fn minimal(
 
 fn leading(live: &Live, x: f32, cy: f32, o: f32, h24: bool) -> Vec<Element> {
     match live {
+        Live::Call(Call { phone: Some(_), .. }) => {
+            vec![Element::Icon {
+                icon: Icon::Handset(false),
+                x: x + 3.0,
+                y: cy - 10.0,
+                size: 20.0,
+                color: GREEN,
+                opacity: o,
+            }]
+        }
         Live::Call(c) => {
             let muted = c.muted == Some(true);
             let color = if muted { RED } else { ORANGE };
@@ -2963,7 +3003,97 @@ pub fn call_mute_button(pill: Rect) -> Rect {
     Rect::new(pill.x + PAD, pill.y + 18.0, 58.0, 58.0)
 }
 
+/// The round buttons on a phone call's card, right to left: answer, then
+/// decline while it rings; hang up once answered. Only those the phone's
+/// call notification offers.
+pub fn phone_call_buttons(pill: Rect, pc: &PhoneCall) -> Vec<(Rect, CallButton)> {
+    let size = 50.0;
+    let y = pill.y + 22.0;
+    let wanted: Vec<CallButton> = if pc.ringing {
+        [(pc.answer, CallButton::Answer), (pc.decline, CallButton::Decline)]
+            .into_iter()
+            .filter_map(|(has, b)| has.then_some(b))
+            .collect()
+    } else {
+        pc.hang_up.then_some(CallButton::HangUp).into_iter().collect()
+    };
+    wanted
+        .into_iter()
+        .enumerate()
+        .map(|(i, b)| (Rect::new(pill.right() - PAD - size - i as f64 * (size + 14.0), y, size, size), b))
+        .collect()
+}
+
+/// A call on the paired phone, open: the caller's initial in a circle, the
+/// name, whether it's ringing or how long it has lasted, and the phone's
+/// own buttons.
+fn expanded_phone_call(pill: Rect, c: &Call, pc: &PhoneCall, t: f64, o: f32, engine: &mut TextEngine) -> Vec<Element> {
+    let (x, y) = ((pill.x + PAD) as f32, pill.y as f32 + 22.0);
+    let size = 50.0f32;
+    let initial: String =
+        pc.name.chars().find(|ch| ch.is_alphanumeric()).map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
+    let mut v = vec![Element::Tile {
+        x,
+        y,
+        w: size,
+        h: size,
+        radius: size / 2.0,
+        color: [118, 124, 138],
+        color2: [78, 82, 94],
+        opacity: o,
+    }];
+    if initial.is_empty() {
+        v.push(Element::Icon {
+            icon: Icon::Handset(false),
+            x: x + 13.0,
+            y: y + 13.0,
+            size: 24.0,
+            color: WHITE,
+            opacity: o,
+        });
+    } else {
+        let style = TextStyle { size: 22.0, weight: 600, opacity: o, align: Align::Center, ..TextStyle::default() };
+        v.push(text(initial, style, x + size / 2.0, y + size / 2.0 + 8.0));
+    }
+    let buttons = phone_call_buttons(pill, pc);
+    let right = buttons.last().map_or((pill.right() - PAD) as f32, |(r, _)| r.x as f32 - 12.0);
+    let left = x + size + 14.0;
+    let name = TextStyle { size: 17.0, weight: 600, opacity: o, ..TextStyle::default() };
+    v.push(text(engine.ellipsize(&pc.name, &name, right - left), name, left, y + 22.0));
+    let status = if pc.ringing {
+        tf("Calling · {}", &[&pc.phone])
+    } else {
+        format!("{} · {}", format_duration(t - c.since), pc.phone)
+    };
+    let small = TextStyle { size: 13.0, opacity: o * 0.65, tabular: true, ..TextStyle::default() };
+    v.push(text(engine.ellipsize(&status, &small, right - left), small, left, y + 42.0));
+    if buttons.is_empty() {
+        let hint = TextStyle { size: 12.0, opacity: o * 0.5, ..TextStyle::default() };
+        v.push(text(tr("Answer on your phone"), hint, left, y + 62.0));
+    }
+    for (r, b) in buttons {
+        let (bx, by, bs) = (r.x as f32, r.y as f32, r.w as f32);
+        let (fill, icon) = match b {
+            CallButton::Answer => (GREEN, Icon::Handset(false)),
+            CallButton::Decline | CallButton::HangUp => (RED, Icon::Handset(true)),
+        };
+        v.push(Element::Tile { x: bx, y: by, w: bs, h: bs, radius: bs / 2.0, color: fill, color2: fill, opacity: o });
+        v.push(Element::Icon {
+            icon,
+            x: bx + bs / 2.0 - 13.0,
+            y: by + bs / 2.0 - 13.0,
+            size: 26.0,
+            color: WHITE,
+            opacity: o,
+        });
+    }
+    v
+}
+
 pub fn expanded_call(pill: Rect, c: &Call, t: f64, o: f32, engine: &mut TextEngine) -> Vec<Element> {
+    if let Some(pc) = &c.phone {
+        return expanded_phone_call(pill, c, pc, t, o, engine);
+    }
     let muted = c.muted == Some(true);
     let b = call_mute_button(pill);
     let (bx, by, bs) = (b.x as f32, b.y as f32, b.w as f32);

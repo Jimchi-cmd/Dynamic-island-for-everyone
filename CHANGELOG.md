@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- Computer: calls on the paired phone show on the computer's island. A ringing call opens it with the caller's name and **Answer** and **Decline**, pressed on the phone for you; once answered it shows how long the call has lasted, with **Hang up**. The phone app has a **Calls** switch.
+
+- A promo video (`together2`): the phone's directions and a call on the computer, and the tall volume card; the website's New card and clips show them.
+
+### Changed
+- Dependencies updated (aes-gcm 0.11, Tauri, sysinfo, ureq, the npm tools and the GitHub Actions); the Linux performance check no longer fails now and then on a slow test screen.
+
 ## [0.14.0] - 2026-11-30
 
 ### Added

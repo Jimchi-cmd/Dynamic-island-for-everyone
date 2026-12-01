@@ -12,6 +12,7 @@ object Store {
     private const val NOTES = "send_notes"
     private const val MEDIA = "send_media"
     private const val NAV = "send_nav"
+    private const val CALLS = "send_calls"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -30,6 +31,10 @@ object Store {
     fun sendMedia(context: Context) = prefs(context).getBoolean(MEDIA, true)
 
     fun sendNav(context: Context) = prefs(context).getBoolean(NAV, true)
+
+    fun sendCalls(context: Context) = prefs(context).getBoolean(CALLS, true)
+
+    fun setSendCalls(context: Context, on: Boolean) = prefs(context).edit().putBoolean(CALLS, on).apply()
 
     fun setSendNav(context: Context, on: Boolean) = prefs(context).edit().putBoolean(NAV, on).apply()
 
