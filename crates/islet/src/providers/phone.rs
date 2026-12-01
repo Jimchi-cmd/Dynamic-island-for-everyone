@@ -173,6 +173,7 @@ fn serve(
     stream.set_read_timeout(Some(SILENCE)).map_err(io)?;
 
     let mut battery_seen = false;
+    let mut photos = islet_core::phone::PhotoParts::default();
     loop {
         let plain = reading.open(&read_frame(&mut stream)?).map_err(String::from)?;
         // A message this version doesn't know is skipped, not fatal.
@@ -205,7 +206,8 @@ fn serve(
                     app: format!("{} · {phone}", clip(app, 40)),
                     summary: clip(title, 120),
                     body: clip(text, 300),
-                    reply: (reply && !id.is_empty()).then_some(id),
+                    reply: (reply && !id.is_empty()).then(|| id.clone()),
+                    phone: (!id.is_empty()).then_some(id),
                 }));
             }
             FromPhone::Share { text } => {
@@ -221,6 +223,31 @@ fn serve(
             }
             FromPhone::Media { title, artist, app, playing, duration, position } => {
                 sink.send(Report::RemoteMedia(media(&phone, title, artist, app, playing, duration, position)));
+            }
+            FromPhone::Photo { id, name, screenshot, part, parts, data } => {
+                if let Some(photo) = photos.add(&id, &name, screenshot, part, parts, &data) {
+                    match save_photo(&photo) {
+                        Ok(path) => sink.send(Report::PhonePhoto { path, name: photo.name, screenshot }),
+                        Err(why) => debug_log(&format!("phone: a photo couldn't be saved ({why})")),
+                    }
+                }
+            }
+            FromPhone::Remote { r#do } => {
+                let action: String = r#do.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(20).collect();
+                sink.send(Report::PhoneRemote(action));
+            }
+            FromPhone::Handoff(mut h) => {
+                let clip = |s: &mut String, n: usize| *s = s.chars().filter(|c| !c.is_control()).take(n).collect();
+                clip(&mut h.timer, 60);
+                clip(&mut h.song, 200);
+                clip(&mut h.artist, 200);
+                clip(&mut h.note, islet_core::phone::MAX_TEXT);
+                clip(&mut h.link, 2000);
+                if !h.link.starts_with("https://") || h.link.contains(char::is_whitespace) {
+                    h.link.clear();
+                }
+                h.timer_left = if h.timer_left.is_finite() { h.timer_left.clamp(0.0, 24.0 * 3600.0) } else { 0.0 };
+                sink.send(Report::PhoneHandoff(h));
             }
             FromPhone::Call { name, app, state, secs, answer, decline, hang_up } => {
                 let clip = |s: String, n: usize| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>();
@@ -250,6 +277,29 @@ fn serve(
             }
         }
     }
+}
+
+/// Where photos from the phone are kept: "From your phone" in Downloads
+/// (or the temporary folder when there is no Downloads folder).
+pub fn photo_dir() -> std::path::PathBuf {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from);
+    let downloads = home.map(|h| h.join("Downloads")).filter(|d| d.is_dir());
+    downloads.unwrap_or_else(std::env::temp_dir).join("From your phone")
+}
+
+/// Save a photo from the phone under a name not yet taken; its path.
+fn save_photo(photo: &islet_core::phone::Photo) -> std::io::Result<String> {
+    let dir = photo_dir();
+    std::fs::create_dir_all(&dir)?;
+    let (stem, ext) = photo.name.rsplit_once('.').unwrap_or((&photo.name, "jpg"));
+    let mut path = dir.join(&photo.name);
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}).{ext}"));
+        n += 1;
+    }
+    std::fs::write(&path, &photo.data)?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// The phone's music as the island's own kind of media session.

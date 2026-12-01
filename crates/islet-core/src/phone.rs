@@ -176,11 +176,170 @@ pub enum FromPhone {
         #[serde(default)]
         hang_up: bool,
     },
+    /// A new photo or screenshot, in parts of at most `PHOTO_PART` bytes
+    /// (base64 in `data`), numbered from 0. Sent only when the user turned
+    /// it on in the phone app.
+    Photo {
+        id: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        screenshot: bool,
+        part: u32,
+        parts: u32,
+        data: String,
+    },
+    /// A button on the phone's desk remote: "mute", "play_pause", "next",
+    /// "previous" or "timer" (pause or go on).
+    Remote {
+        r#do: String,
+    },
+    /// What could be picked up on the computer, sent when the phone is put
+    /// down: its timer, the song, the page it shared last. Empty: nothing.
+    Handoff(Handoff),
     Ping,
 }
 
+/// What can be picked up on the other device ("pick up where you left off").
+/// Every field may be empty.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Handoff {
+    /// The running timer's name, how many seconds it has left, and whether it runs.
+    pub timer: String,
+    pub timer_left: f64,
+    pub timer_running: bool,
+    /// The song playing (or paused), and its artist.
+    pub song: String,
+    pub artist: String,
+    /// A web page (https only).
+    pub link: String,
+    /// The note being written.
+    pub note: String,
+}
+
+impl Handoff {
+    pub fn is_empty(&self) -> bool {
+        self.timer.is_empty() && self.song.is_empty() && self.link.is_empty() && self.note.is_empty()
+    }
+}
+
+/// What the computer shows on the phone's desk remote. Every field may be empty.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Desk {
+    /// The song on the computer and its artist, and whether it plays.
+    pub music: String,
+    pub artist: String,
+    pub playing: bool,
+    /// The app with a call on the computer (the microphone in use), and whether it's muted.
+    pub call: String,
+    pub muted: bool,
+    /// The next calendar event and the seconds until it starts.
+    pub next: String,
+    pub next_in: f64,
+    /// The computer's timer: its name, seconds left, and whether it runs.
+    pub timer: String,
+    pub timer_left: f64,
+    pub timer_running: bool,
+}
+
+/// The largest piece of a photo in one message (bytes, before base64).
+pub const PHOTO_PART: usize = 32 * 1024;
+/// The largest photo the computer takes (bytes).
+pub const PHOTO_MAX: usize = 12 * 1024 * 1024;
+
+/// Puts photos back together from their parts. One photo at a time is
+/// kept; a new id starts over. Anything out of order, too big or not a
+/// JPEG / PNG / WebP is dropped.
+#[derive(Debug, Default)]
+pub struct PhotoParts {
+    id: String,
+    parts: Vec<Option<Vec<u8>>>,
+    bytes: usize,
+}
+
+/// A photo that arrived whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Photo {
+    pub name: String,
+    pub screenshot: bool,
+    pub data: Vec<u8>,
+}
+
+impl PhotoParts {
+    /// Add one part; the whole photo once its last part is in.
+    pub fn add(&mut self, id: &str, name: &str, screenshot: bool, part: u32, parts: u32, data: &str) -> Option<Photo> {
+        let (part, parts) = (part as usize, parts as usize);
+        if parts == 0 || part >= parts || parts > PHOTO_MAX.div_ceil(PHOTO_PART) {
+            return None;
+        }
+        if self.id != id || self.parts.len() != parts {
+            *self = Self { id: id.to_string(), parts: vec![None; parts], bytes: 0 };
+        }
+        let bytes = base64url_decode(data).or_else(|| base64_decode(data))?;
+        if bytes.len() > PHOTO_PART || self.bytes + bytes.len() > PHOTO_MAX {
+            *self = Self::default();
+            return None;
+        }
+        self.bytes += bytes.len();
+        self.parts[part] = Some(bytes);
+        if self.parts.iter().any(Option::is_none) {
+            return None;
+        }
+        let data: Vec<u8> = std::mem::take(&mut self.parts).into_iter().flatten().flatten().collect();
+        *self = Self::default();
+        let ext = image_kind(&data)?;
+        Some(Photo { name: photo_name(name, ext), screenshot, data })
+    }
+}
+
+/// "jpg", "png" or "webp" from a file's first bytes.
+pub fn image_kind(data: &[u8]) -> Option<&'static str> {
+    if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if data.len() > 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// A safe file name: letters, digits, spaces, dots, dashes and underscores,
+/// with the extension its bytes call for.
+pub fn photo_name(name: &str, ext: &str) -> String {
+    // Never a folder: only what follows the last slash.
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+    let stem: String = stem
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " ._-".contains(*c))
+        .take(80)
+        .collect::<String>()
+        .trim_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_string();
+    let stem = if stem.is_empty() { "Photo".to_string() } else { stem };
+    format!("{stem}.{ext}")
+}
+
+/// Standard base64 (with + and /, padding allowed), for the Android app's encoder.
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let mapped: String = text
+        .trim_end_matches('=')
+        .chars()
+        .map(|c| match c {
+            '+' => '-',
+            '/' => '_',
+            c => c,
+        })
+        .collect();
+    base64url_decode(&mapped)
+}
+
 /// What the computer tells the phone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ToPhone {
     /// The hello was read: the keys match.
@@ -207,6 +366,14 @@ pub enum ToPhone {
     Call {
         r#do: String,
     },
+    /// Clear the phone's notification `id` (from its `Note`).
+    Dismiss {
+        id: String,
+    },
+    /// What the phone's desk remote shows.
+    Desk(Desk),
+    /// What could be picked up on the phone, sent when the computer is left.
+    Handoff(Handoff),
 }
 
 /// The paired phone's id among the battery devices.
@@ -408,6 +575,53 @@ mod tests {
             serde_json::to_string(&ToPhone::Command { r#do: "next".into() }).unwrap(),
             r#"{"t":"command","do":"next"}"#
         );
+    }
+
+    #[test]
+    fn the_newer_messages_are_flat_json() {
+        // The phone's parser reads flat objects only: no nesting either way.
+        let desk = ToPhone::Desk(Desk { music: "Song".into(), playing: true, next_in: 300.0, ..Desk::default() });
+        let json = serde_json::to_string(&desk).unwrap();
+        assert!(json.starts_with(r#"{"t":"desk","music":"Song","#) && json.matches('{').count() == 1, "{json}");
+        let h = ToPhone::Handoff(Handoff { link: "https://example.com".into(), ..Handoff::default() });
+        assert_eq!(serde_json::to_string(&h).unwrap().matches('{').count(), 1);
+        assert_eq!(
+            serde_json::to_string(&ToPhone::Dismiss { id: "n4".into() }).unwrap(),
+            r#"{"t":"dismiss","id":"n4"}"#
+        );
+        let m: FromPhone = serde_json::from_str(r#"{"t":"handoff","song":"Song","timer_left":90}"#).unwrap();
+        assert!(matches!(m, FromPhone::Handoff(ref h) if h.song == "Song" && h.timer_left == 90.0 && !h.is_empty()));
+        let m: FromPhone = serde_json::from_str(r#"{"t":"remote","do":"mute"}"#).unwrap();
+        assert_eq!(m, FromPhone::Remote { r#do: "mute".into() });
+        let m: FromPhone = serde_json::from_str(
+            r#"{"t":"photo","id":"p1","name":"Shot.png","screenshot":true,"part":0,"parts":2,"data":"AAA"}"#,
+        )
+        .unwrap();
+        assert!(matches!(m, FromPhone::Photo { parts: 2, screenshot: true, .. }));
+        assert!(Handoff::default().is_empty());
+    }
+
+    #[test]
+    fn photos_come_back_together_from_their_parts() {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend((0..70_000u32).map(|i| (i % 251) as u8));
+        let chunks: Vec<String> = png.chunks(PHOTO_PART).map(base64url).collect();
+        let mut p = PhotoParts::default();
+        let n = chunks.len() as u32;
+        // Out of order is fine; the whole photo comes with its last part.
+        assert_eq!(p.add("a", "Screenshot_1.png", true, 2, n, &chunks[2]), None);
+        assert_eq!(p.add("a", "Screenshot_1.png", true, 0, n, &chunks[0]), None);
+        let photo = p.add("a", "Screenshot_1.png", true, 1, n, &chunks[1]).expect("complete");
+        assert_eq!((photo.name.as_str(), photo.screenshot, photo.data.len()), ("Screenshot_1.png", true, png.len()));
+        assert_eq!(photo.data, png);
+        // Not a picture, a part too big, or a path in the name: refused or cleaned.
+        assert_eq!(p.add("b", "x.png", false, 0, 1, &base64url(b"hello")), None);
+        assert_eq!(p.add("c", "x", false, 0, 1, &base64url(&vec![0u8; PHOTO_PART + 1])), None);
+        assert_eq!(p.add("d", "x", false, 0, 100_000, "AA"), None);
+        assert_eq!(photo_name("../../etc/passwd", "jpg"), "passwd.jpg");
+        assert_eq!(photo_name("C:\\Windows\\evil.exe", "png"), "evil.png");
+        assert_eq!(photo_name("", "png"), "Photo.png");
+        assert_eq!(base64_decode("aGk+Pz8/").unwrap(), b"hi>???");
     }
 
     #[test]

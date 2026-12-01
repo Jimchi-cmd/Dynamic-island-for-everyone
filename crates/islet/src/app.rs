@@ -152,7 +152,7 @@ pub struct A11y {
 }
 
 /// Things the main loop opens for the island.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum UiAction {
     /// A link or settings URI (Windows Bluetooth settings).
     Url(String),
@@ -412,6 +412,10 @@ pub struct App {
     call_press: bool,
     /// A phone call's button being pressed.
     call_button: Option<CallButton>,
+    /// What the island showed in the last hour (in memory only).
+    rewind: islet_core::rewind::Rewind,
+    /// What could be picked up from the phone, and when it said so.
+    phone_handoff: Option<(islet_core::phone::Handoff, f64)>,
     /// The Join button being pressed on the agenda card (its link).
     join_press: Option<String>,
 }
@@ -532,6 +536,8 @@ impl App {
             placement: Default::default(),
             call_press: false,
             call_button: None,
+            rewind: islet_core::rewind::Rewind::default(),
+            phone_handoff: None,
             join_press: None,
         };
         app.anim_region = app.target_bounds();
@@ -1049,6 +1055,9 @@ impl App {
         if matches!(open, OpenContent::Clock) && self.home && content::return_button(cr).contains(x, y) {
             return Some(ConnHit::Return);
         }
+        if matches!(open, OpenContent::Clock) && content::cc_notes_button(cr).contains(x, y) {
+            return Some(ConnHit::Open(Panel::Rewind));
+        }
         if let OpenContent::Panel(_) = open {
             if content::back_button(cr).contains(x, y) {
                 return Some(ConnHit::Back);
@@ -1081,9 +1090,15 @@ impl App {
                         .find(|(r, _)| r.contains(x, y))
                         .map(|(_, q)| ConnHit::Quick(q))
                 }),
+            OpenContent::Notes
+                if self.phone_note().is_some()
+                    && content::notes_clear_button(content::below_header(cr)).contains(x, y) =>
+            {
+                Some(ConnHit::ClearNote)
+            }
             OpenContent::Notes => content::quick_reply_chips(
                 content::below_header(cr),
-                &self.quick_replies(),
+                &self.reply_chips(),
                 self.reply_target().is_some(),
                 self.activities.notes().count(),
             )
@@ -1153,6 +1168,19 @@ impl App {
         }
     }
 
+    /// The chips under the phone's newest message: the quick replies, then
+    /// "Type…" for a reply of your own.
+    fn reply_chips(&self) -> Vec<String> {
+        let mut v = self.quick_replies();
+        v.push(tr("Type…").to_string());
+        v
+    }
+
+    /// The newest notification, when it came from the phone: its id there.
+    fn phone_note(&self) -> Option<String> {
+        self.activities.notes().next().and_then(|n| n.phone.clone())
+    }
+
     /// The newest notification, when it is the phone's and can be answered: its id.
     pub fn reply_target(&self) -> Option<String> {
         self.activities.notes().next().and_then(|n| n.reply.clone())
@@ -1172,9 +1200,90 @@ impl App {
                 summary: tr("Your phone isn't connected").into(),
                 body: tr("Open Islet on the phone, on the same Wi-Fi as this computer.").into(),
                 reply: None,
+                phone: None,
             }),
             t,
         )
+    }
+
+    /// A tap on a Rewind entry: answer the message, copy the words, or open the file.
+    fn rewind_act(&mut self, act: islet_core::rewind::Act, t: f64) {
+        use islet_core::rewind::Act;
+        match act {
+            Act::Reply(id) => self.ui_actions.push(UiAction::Settings(format!("reply:{id}"))),
+            Act::Copy(text) => self.ui_actions.push(UiAction::CopyText(text)),
+            Act::Open(path) => self.ui_actions.push(UiAction::Path(path)),
+        }
+        self.signal(Signal::Escape, t);
+    }
+
+    /// Open the Rewind list.
+    fn open_rewind(&mut self, t: f64) -> bool {
+        self.menu = false;
+        self.panel = Some(Panel::Rewind);
+        self.list_scroll = 0;
+        if !self.island.presentation().is_open() {
+            self.signal(Signal::Click, t);
+        }
+        self.sync_live(t);
+        true
+    }
+
+    /// Remember what a report put on the island, for Rewind.
+    fn remember(&mut self, r: &Report, t: f64) {
+        use islet_core::rewind::{Act, Kind};
+        match r {
+            Report::Notification(n) => {
+                let act = match &n.reply {
+                    Some(id) => Act::Reply(id.clone()),
+                    None => Act::Copy(format!("{}\n{}", n.summary, n.body).trim().to_string()),
+                };
+                self.rewind.add(Kind::Message, &n.summary, n.body.lines().next().unwrap_or(""), act, t);
+            }
+            Report::Media(Some(m)) | Report::RemoteMedia(Some(m)) if m.playing => {
+                let words = if m.artist.is_empty() { m.title.clone() } else { format!("{} – {}", m.title, m.artist) };
+                self.rewind.add(Kind::Song, &m.title, &m.artist, Act::Copy(words), t);
+            }
+            Report::Shared(from, text) => {
+                self.rewind.add(Kind::Copied, text.lines().next().unwrap_or(""), from, Act::Copy(text.clone()), t);
+            }
+            Report::PhoneNav(Some(d)) => {
+                let words = format!("{} {}", d.next, d.detail).trim().to_string();
+                self.rewind.add(Kind::Directions, &d.next, &d.detail, Act::Copy(words), t);
+            }
+            Report::PhoneCall(Some(c)) if c.ringing => {
+                self.rewind.add(Kind::Call, &c.name, &c.phone, Act::Copy(c.name.clone()), t);
+            }
+            Report::PhonePhoto { path, name, .. } => {
+                self.rewind.add(Kind::Photo, name, tr("From your phone"), Act::Open(path.clone()), t);
+            }
+            _ => {}
+        }
+    }
+
+    /// A button on the phone's desk remote: the same as pressing it here.
+    fn remote(&mut self, action: &str, t: f64) -> bool {
+        match action {
+            "mute" if self.activities.call().is_some() => self.toggle_mic(t),
+            "play_pause" => {
+                self.commands.push(MediaCommand::PlayPause);
+                true
+            }
+            "next" => {
+                self.commands.push(MediaCommand::Next);
+                true
+            }
+            "previous" => {
+                self.commands.push(MediaCommand::Previous);
+                true
+            }
+            "timer" => match self.timer.as_ref().map(|tm| tm.running()) {
+                Some(true) => self.timer_command(TimerCommand::Pause, t),
+                Some(false) => self.timer_command(TimerCommand::Resume, t),
+                None => false,
+            },
+            _ => false,
+        }
     }
 
     /// The right-click menu's rows, as they stand now.
@@ -1185,6 +1294,10 @@ impl App {
         let item =
             |action, icon, label: &str| MenuItem { action, icon, label: label.to_string(), detail: None, switch: None };
         let mut v = vec![item(MenuAction::Settings, Icon::Controls, tr("Islet Settings"))];
+        if !self.rewind.is_empty() {
+            let n = self.rewind.len();
+            v.push(MenuItem { detail: Some(n.to_string()), ..item(MenuAction::Rewind, Icon::History, tr("Rewind")) });
+        }
         v.push(match self.hidden_until {
             Some(h) => {
                 MenuItem { detail: Some(left(h)), ..item(MenuAction::Hide, Icon::Moon, tr("Show the island again")) }
@@ -1232,6 +1345,7 @@ impl App {
                 self.menu = false;
                 self.signal(Signal::Escape, t);
             }
+            MenuAction::Rewind => return self.open_rewind(t),
             MenuAction::RingPhone => {
                 self.ui_actions.push(UiAction::Phone(islet_core::phone::ToPhone::Ring));
                 self.menu = false;
@@ -1599,6 +1713,7 @@ impl App {
                 let n = self.clip.len();
                 (n, (n > 0).then(|| (content::CLIPBOARD_CLEAR.to_string(), true)))
             }
+            Panel::Rewind => (self.rewind.len(), None),
         }
     }
 
@@ -1646,7 +1761,8 @@ impl App {
                     | Panel::Stopwatch
                     | Panel::Todo
                     | Panel::Calendar
-                    | Panel::Shortcuts => {}
+                    | Panel::Shortcuts
+                    | Panel::Rewind => {}
                 }
             }
             ConnHit::Quick(q) => {
@@ -1678,6 +1794,21 @@ impl App {
                 }
             }
             ConnHit::DarkMode => self.ui_actions.push(UiAction::DarkMode),
+            ConnHit::ClearNote => {
+                if let Some(id) = self.phone_note() {
+                    self.ui_actions.push(UiAction::Phone(islet_core::phone::ToPhone::Dismiss { id: id.clone() }));
+                    self.activities.forget_phone_note(&id);
+                    if self.activities.notes().next().is_none() {
+                        return self.signal(Signal::Escape, t);
+                    }
+                }
+            }
+            // "Type…": a box for a reply of your own (the island never takes the keyboard).
+            ConnHit::QuickReply(i) if i == self.quick_replies().len() => {
+                let Some(id) = self.reply_target() else { return false };
+                self.ui_actions.push(UiAction::Settings(format!("reply:{id}")));
+                return self.signal(Signal::Escape, t);
+            }
             ConnHit::QuickReply(i) => {
                 let (Some(id), Some(words)) = (self.reply_target(), self.quick_replies().into_iter().nth(i)) else {
                     return false;
@@ -1777,6 +1908,11 @@ impl App {
                     if let Some(id) = self.todo.ordered().get(i).map(|item| item.id) {
                         self.todo.toggle(id);
                         self.todo_dirty = true;
+                    }
+                }
+                Some(Panel::Rewind) => {
+                    if let Some(act) = self.rewind.get(i + self.scroll_of(Panel::Rewind)).map(|e| e.act.clone()) {
+                        self.rewind_act(act, t);
                     }
                 }
                 Some(Panel::System | Panel::Stopwatch | Panel::Calendar | Panel::Controls) | None => {}
@@ -1980,7 +2116,7 @@ impl App {
                     }
                 }
                 OpenContent::Notes if self.reply_target().is_some() => {
-                    let replies = self.quick_replies();
+                    let replies = self.reply_chips();
                     let chips = content::quick_reply_chips(cr, &replies, true, self.activities.notes().count());
                     for (r, words) in chips.into_iter().zip(&replies) {
                         buttons.push((tf("Reply “{}”", &[words]), r));
@@ -2035,6 +2171,7 @@ impl App {
                             Panel::Calendar => tr("Calendar").into(),
                             Panel::Shortcuts => tr("Shortcuts").into(),
                             Panel::Clipboard => tf("Clipboard history, {} items", &[&self.clip.len()]),
+                            Panel::Rewind => tr("Rewind").into(),
                         };
                         buttons.push((name, r));
                     }
@@ -2127,6 +2264,7 @@ impl App {
                             .map(|i| format!("{}, {}", i.text, tr(if i.done { "done" } else { "to do" })))
                             .collect(),
                         Panel::Clipboard => self.clip.items().map(|c| tf("Copy {}", &[&c.label()])).collect(),
+                        Panel::Rewind => self.rewind.entries().map(|e| format!("{}, {}", e.title, e.detail)).collect(),
                     };
                     let (total, footer) = self.panel_list(p);
                     let scroll = self.scroll_of(p);
@@ -2399,6 +2537,20 @@ impl App {
 
     /// Apply a provider report. Returns true if a redraw is needed.
     pub fn report(&mut self, r: Report, t: f64) -> bool {
+        self.remember(&r, t);
+        match r {
+            // A photo from the phone: on the shelf, ready to drag out.
+            Report::PhonePhoto { path, .. } => self.drop_files(vec![(path, false)], t),
+            Report::PhoneRemote(action) => self.remote(&action, t),
+            Report::PhoneHandoff(h) => {
+                self.phone_handoff = (!h.is_empty()).then_some((h, t));
+                false
+            }
+            r => self.report_inner(r, t),
+        }
+    }
+
+    fn report_inner(&mut self, r: Report, t: f64) -> bool {
         // Shared from the phone: onto the clipboard, and a note saying so.
         if let Report::Shared(_, text) = &r {
             self.ui_actions.push(UiAction::CopyText(text.clone()));
@@ -2605,6 +2757,15 @@ impl App {
     }
 
     fn scroll(&mut self, dx: f64, dy: f64, t: f64) -> bool {
+        // Scrolling back (up) over the empty island opens Rewind.
+        if self.activities.live(t).is_empty() && !self.island.presentation().is_open() && !self.rewind.is_empty() {
+            self.scroll_acc += dy;
+            if self.scroll_acc <= -1.0 {
+                self.scroll_acc = 0.0;
+                return self.open_rewind(t);
+            }
+            return false;
+        }
         if self.activities.live(t).len() < 2 {
             return false;
         }
@@ -2923,8 +3084,9 @@ impl App {
                 }
                 OpenContent::Custom(c) => out.extend(content::expanded_custom(card, c, t, eo, engine)),
                 OpenContent::Notes => {
-                    let replies = if self.reply_target().is_some() { self.quick_replies() } else { Vec::new() };
-                    out.extend(content::expanded_notes(card, self.activities.notes(), &replies, eo, engine))
+                    let replies = if self.reply_target().is_some() { self.reply_chips() } else { Vec::new() };
+                    let clear = self.phone_note().is_some();
+                    out.extend(content::expanded_notes(card, self.activities.notes(), &replies, clear, eo, engine))
                 }
                 OpenContent::Panel(Panel::Wifi) => out.extend(content::expanded_wifi(
                     cr,
@@ -2940,6 +3102,11 @@ impl App {
                     eo,
                     engine,
                 )),
+                OpenContent::Panel(Panel::Rewind) => {
+                    let entries: Vec<_> =
+                        self.rewind.entries().map(|e| (e, islet_core::rewind::ago(t - e.at))).collect();
+                    out.extend(content::expanded_rewind(cr, &entries, self.scroll_of(Panel::Rewind), eo, engine))
+                }
                 OpenContent::Panel(Panel::Clipboard) => out.extend(content::expanded_clipboard(
                     cr,
                     &self.clip,
@@ -3077,6 +3244,7 @@ impl App {
                             out.extend(content::clock_weather(cr, w, self.prefs.fahrenheit, eo));
                         }
                     }
+                    out.extend(content::cc_notes_button_elements(cr, self.rewind.len(), eo));
                     if self.home {
                         let label = self.activity_label(&live);
                         out.extend(content::return_button_elements(cr, &label, eo, engine));
@@ -3207,7 +3375,7 @@ impl App {
                         OpenContent::Agenda => content::agenda_height(self.agenda().len()),
                         OpenContent::Custom(_) => content::CUSTOM_H,
                         OpenContent::Notes => {
-                            let replies = if self.reply_target().is_some() { self.quick_replies() } else { Vec::new() };
+                            let replies = if self.reply_target().is_some() { self.reply_chips() } else { Vec::new() };
                             content::notes_height(self.activities.notes().count(), &replies)
                         }
                         OpenContent::Panel(p) => {
@@ -3228,6 +3396,7 @@ impl App {
                                 Panel::Calendar => content::CALENDAR_H,
                                 Panel::Shortcuts => content::list_height(self.prefs.shortcuts.len(), true),
                                 Panel::Clipboard => content::list_height(self.clip.len(), !self.clip.is_empty()),
+                                Panel::Rewind => content::list_height(self.rewind.len(), false),
                                 Panel::Shelf => content::list_height(
                                     self.shelf.len(),
                                     content::shelf_footer(self.shelf.len(), self.dragging).is_some(),
@@ -3668,6 +3837,7 @@ impl App {
 
     /// Advance timers. Returns true if anything changed.
     pub fn tick(&mut self, t: f64) -> bool {
+        self.rewind.forget_old(t);
         let mut changed = self.timer_tick(t);
         // The pointer has rested on the empty island: grow it.
         if self.hover_since.is_some_and(|since| t >= since + HOVER_DELAY) {
@@ -6009,6 +6179,7 @@ mod tests {
             summary: "Sam".into(),
             body: "Lunch?".into(),
             reply: reply.map(String::from),
+            phone: None,
         };
         app.report(Report::Notification(note(None)), 29.0);
         app.report(Report::Notification(note(None)), 29.5);
@@ -6061,6 +6232,7 @@ mod tests {
                 summary: "Sam".into(),
                 body: "Lunch at 1? The usual place".into(),
                 reply: Some("n7".into()),
+                phone: None,
             }),
             1.0,
         );
@@ -6993,7 +7165,104 @@ mod tests {
             summary: summary.into(),
             body: body.into(),
             reply: None,
+            phone: None,
         })
+    }
+
+    fn phone_note(id: &str, reply: bool) -> Report {
+        Report::Notification(islet_core::activity::Note {
+            app: "WhatsApp · Pixel 8".into(),
+            summary: "Sam".into(),
+            body: "Lunch?".into(),
+            reply: reply.then(|| id.to_string()),
+            phone: Some(id.into()),
+        })
+    }
+
+    #[test]
+    fn a_phone_message_can_be_cleared_there_or_answered_in_your_own_words() {
+        use islet_core::phone::ToPhone;
+        let mut app = App::new(Demo::None, false);
+        app.report(phone_note("n3", false), 1.0);
+        app.report(phone_note("n4", true), 2.0);
+        click(&mut app, 2.5);
+        let card = content::below_header(app.content_rect(app.settled_pill()));
+        // "Type…" follows the quick replies, and every chip fits in the card.
+        let chips = content::quick_reply_chips(card, &app.reply_chips(), true, app.activities.notes().count());
+        assert_eq!(chips.len(), 5);
+        assert!(chips.iter().all(|r| r.bottom() <= app.settled_pill().bottom() + 0.5), "{chips:?}");
+        app.take_ui_actions();
+        press(&mut app, chips[4], 3.0);
+        assert_eq!(app.take_ui_actions(), vec![UiAction::Settings("reply:n4".into())]);
+        // Clear: gone here and on the phone; the older one is next.
+        click(&mut app, 4.0);
+        let card = content::below_header(app.content_rect(app.settled_pill()));
+        press(&mut app, content::notes_clear_button(card), 5.0);
+        assert_eq!(app.take_ui_actions(), vec![UiAction::Phone(ToPhone::Dismiss { id: "n4".into() })]);
+        assert_eq!(app.activities.notes().next().and_then(|n| n.phone.as_deref()), Some("n3"));
+        // The computer's own notifications have nothing to clear on the phone.
+        app.report(note("Mail", "Invoice", "Due Friday"), 6.0);
+        assert_eq!(app.phone_note(), None);
+    }
+
+    #[test]
+    fn rewind_keeps_the_last_hour_and_control_centre_opens_it() {
+        let mut engine = TextEngine::new();
+        let mut app = App::new(Demo::None, false);
+        app.set_time(NOW, 0.0);
+        app.report(phone_note("n9", true), 1.0);
+        app.report(Report::Media(Some(song(true))), 2.0);
+        app.report(Report::Shared("Pixel 8".into(), "Room 12B".into()), 3.0);
+        app.report(Report::PhonePhoto { path: "/tmp/Shot.png".into(), name: "Shot.png".into(), screenshot: true }, 4.0);
+        assert_eq!(app.panel, Some(Panel::Shelf), "a photo from the phone lands on the shelf");
+        assert_eq!(app.shelf.first().map(|i| i.path.as_str()), Some("/tmp/Shot.png"));
+        app.signal(Signal::Escape, 5.0);
+        app.report(Report::Media(None), 5.0);
+        // The bell at Control Centre's top right opens it.
+        click(&mut app, 10.0);
+        assert!(matches!(app.open_content(&app.live(10.5)), OpenContent::Clock));
+        let bell = content::cc_notes_button(app.content_rect(app.settled_pill()));
+        press(&mut app, bell, 11.0);
+        assert_eq!(app.panel, Some(Panel::Rewind));
+        let words = texts(&app, 12.0, &mut engine);
+        for want in ["Rewind", "Shot.png", "Room 12B", "Song", "Sam"] {
+            assert!(words.iter().any(|w| w == want), "{want} in {words:?}");
+        }
+        // Newest first; a tap on the photo opens it.
+        let rows = content::list_rows(app.content_rect(app.settled_pill()), 4);
+        app.take_ui_actions();
+        press(&mut app, rows[0], 13.0);
+        assert_eq!(app.take_ui_actions(), vec![UiAction::Path("/tmp/Shot.png".into())]);
+        // An hour later it's empty, and scrolling up over the empty island opens it again when there is something.
+        app.tick(4000.0);
+        assert!(app.rewind.is_empty());
+        app.report(Report::Shared("Pixel 8".into(), "Gate 4".into()), 4001.0);
+        app.signal(Signal::Escape, 4001.0);
+        app.tick(4010.0);
+        app.handle(Event::PointerMove { x: centre(&app, 4010.0).0, y: centre(&app, 4010.0).1 }, 4010.0);
+        assert!(app.handle(Event::Scroll { dx: 0.0, dy: -1.2 }, 4011.0));
+        assert_eq!(app.panel, Some(Panel::Rewind));
+        assert!(app.menu_items(4012.0).iter().any(|i| i.action == content::MenuAction::Rewind));
+    }
+
+    #[test]
+    fn the_phones_desk_remote_presses_the_computers_buttons() {
+        let mut app = App::new(Demo::None, false);
+        app.report(Report::Media(Some(song(true))), 0.0);
+        app.take_commands();
+        app.report(Report::PhoneRemote("next".into()), 1.0);
+        assert_eq!(app.take_commands(), [MediaCommand::Next]);
+        app.report(Report::PhoneRemote("rm -rf".into()), 1.5);
+        assert!(app.take_commands().is_empty(), "anything else does nothing");
+        // Mute works during a call on the computer.
+        app.report(
+            Report::Privacy(islet_core::activity::Privacy { mic: Some(vec!["Zoom".into()]), ..Default::default() }),
+            2.0,
+        );
+        app.tick(6.0);
+        app.take_mic_commands();
+        app.report(Report::PhoneRemote("mute".into()), 6.5);
+        assert_eq!(app.take_mic_commands(), [MicCommand::Set(true)]);
     }
 
     fn ringing_call() -> islet_core::activity::PhoneCall {
@@ -9004,6 +9273,7 @@ mod tests {
                         summary: "Sam".into(),
                         body: "Lunch at 1? The usual place".into(),
                         reply: Some("m1".into()),
+                        phone: None,
                     };
                     a.report(Report::Notification(note), t);
                 };

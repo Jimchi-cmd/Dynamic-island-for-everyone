@@ -36,6 +36,7 @@ pub enum NavControl {
 }
 
 pub const GREEN_NAV: [u8; 3] = [52, 199, 89];
+pub const PINK: [u8; 3] = [255, 55, 95];
 pub const ORANGE: [u8; 3] = [255, 159, 10];
 pub const YELLOW: [u8; 3] = [255, 214, 10];
 /// Control-centre blue for "on" buttons, and a lighter one for text on black.
@@ -78,6 +79,8 @@ pub enum Panel {
     Controls,
     /// The user's own buttons.
     Shortcuts,
+    /// What the island showed in the last hour.
+    Rewind,
 }
 
 /// What a tap on the clock card or a list lands on.
@@ -110,6 +113,8 @@ pub enum ConnHit {
     DarkMode,
     /// A quick reply under the phone's newest message.
     QuickReply(usize),
+    /// "Clear" on the notifications card: clear the newest on the phone too.
+    ClearNote,
 }
 
 /// The clock card's quick actions.
@@ -518,6 +523,7 @@ pub fn expanded_notes<'a>(
     pill: Rect,
     notes: impl Iterator<Item = &'a Note>,
     replies: &[String],
+    clear: bool,
     o: f32,
     engine: &mut TextEngine,
 ) -> Vec<Element> {
@@ -531,6 +537,23 @@ pub fn expanded_notes<'a>(
         Element::Icon { icon: Icon::Message, x: x + pad, y: y + 18.0, size: 20.0, color: GREEN, opacity: o },
         text(tr("Notifications"), head, x + pad + 28.0, y + 33.0),
     ];
+    // Clear the newest from the phone too.
+    if clear {
+        let r = notes_clear_button(pill);
+        let (bx, by, bw, bh) = (r.x as f32, r.y as f32, r.w as f32, r.h as f32);
+        v.push(Element::Tile {
+            x: bx,
+            y: by,
+            w: bw,
+            h: bh,
+            radius: bh / 2.0,
+            color: WHITE,
+            color2: WHITE,
+            opacity: o * 0.14,
+        });
+        let style = TextStyle { size: 12.5, weight: 600, opacity: o, align: Align::Center, ..TextStyle::default() };
+        v.push(text(tr("Clear"), style, bx + bw / 2.0, by + bh / 2.0 + 4.5));
+    }
     let app = TextStyle { size: 12.0, opacity: o * 0.6, ..TextStyle::default() };
     let title = TextStyle { size: 14.5, weight: 600, opacity: o, ..TextStyle::default() };
     let body = TextStyle { size: 13.0, opacity: o * 0.8, ..TextStyle::default() };
@@ -2033,7 +2056,7 @@ pub fn expanded_clock(
     let note_style =
         TextStyle { size: 13.0, weight: 600, opacity: o, color: note.color, tabular: true, ..TextStyle::default() };
     // Stops short of the weather's credit line in the corner, when there is one.
-    let room = (pill.right() - PAD) as f32 - if weather { 66.0 } else { 0.0 } - (x + 18.0);
+    let room = (pill.right() - PAD - NOTES_ROOM) as f32 - if weather { 66.0 } else { 0.0 } - (x + 18.0);
     v.push(text(engine.ellipsize(note.text, &note_style, room), note_style, x + 18.0, top + 101.5));
     v
 }
@@ -2120,7 +2143,7 @@ pub fn sky_icon(w: &islet_core::weather::Weather) -> Icon {
 /// Weather in the clock card's top-right corner, with Open-Meteo's credit.
 pub fn clock_weather(pill: Rect, w: &islet_core::weather::Weather, fahrenheit: bool, o: f32) -> Vec<Element> {
     use islet_core::weather::format_temp;
-    let (right, top) = ((pill.right() - PAD) as f32, pill.y as f32 + (1.0 - o) * 8.0);
+    let (right, top) = ((pill.right() - PAD - NOTES_ROOM) as f32, pill.y as f32 + (1.0 - o) * 8.0);
     let temp =
         TextStyle { size: 30.0, weight: 600, opacity: o, tabular: true, align: Align::Right, ..TextStyle::default() };
     let small = TextStyle { size: 12.5, opacity: o * 0.6, align: Align::Right, ..TextStyle::default() };
@@ -2283,8 +2306,10 @@ pub fn clock_chip_elements(
             | Panel::Stopwatch
             | Panel::Todo
             | Panel::Calendar
-            | Panel::Shortcuts => {
+            | Panel::Shortcuts
+            | Panel::Rewind => {
                 let icon = match panel {
+                    Panel::Rewind => Icon::History,
                     Panel::Shelf => Icon::Folder,
                     Panel::Controls => Icon::Controls,
                     Panel::Shortcuts => Icon::Bolt,
@@ -2736,6 +2761,95 @@ pub fn expanded_clipboard(
 
 pub const CLIPBOARD_CLEAR: &str = "Clear history";
 
+/// The Rewind list: what the island showed in the last hour, newest first,
+/// each with how long ago and what a tap does.
+pub fn expanded_rewind(
+    pill: Rect,
+    entries: &[(&islet_core::rewind::Entry, String)],
+    scroll: usize,
+    o: f32,
+    engine: &mut TextEngine,
+) -> Vec<Element> {
+    use islet_core::rewind::{Act, Kind};
+    let n = entries.len();
+    let mut v = list_header_elements(pill, Icon::History, tr("Rewind"), Some(tr("The last hour")), o, engine);
+    let shown = shown_rows(n, scroll, false);
+    v.extend(scroll_bar(pill, n, scroll, false, o));
+    let title = TextStyle { size: 14.0, weight: 600, opacity: o, ..TextStyle::default() };
+    let detail = TextStyle { size: 13.0, opacity: o * 0.6, ..TextStyle::default() };
+    let when = TextStyle { size: 12.0, opacity: o * 0.5, tabular: true, align: Align::Right, ..TextStyle::default() };
+    for (r, (e, ago)) in list_rows(pill, shown).iter().zip(entries.iter().skip(scroll)) {
+        let (x, cy, rw) = (r.x as f32, (r.y + r.h / 2.0) as f32, r.w as f32);
+        let (icon, color) = match e.kind {
+            Kind::Message => (Icon::Message, GREEN),
+            Kind::Song => (Icon::Music, PINK),
+            Kind::Copied => (Icon::Clipboard, WHITE),
+            Kind::Directions => (Icon::Navigation, GREEN_NAV),
+            Kind::Call => (Icon::Handset(false), GREEN),
+            Kind::Photo => (Icon::Screenshot, WHITE),
+        };
+        v.push(Element::Icon { icon, x: x + 8.0, y: cy - 9.0, size: 18.0, color, opacity: o });
+        let hint = match e.act {
+            Act::Reply(_) => tr("Reply"),
+            Act::Copy(_) => tr("Copy"),
+            Act::Open(_) => tr("Open"),
+        };
+        let right = x + rw - 8.0;
+        let ago_w = engine.measure(ago, &when);
+        v.push(text(format!("{ago} · {hint}"), when, right, cy + 4.5));
+        let hint_w = engine.measure(&format!(" · {hint}"), &when);
+        let room = rw - 44.0 - ago_w - hint_w - 12.0;
+        let t = engine.ellipsize(&e.title, &title, room);
+        let tw = engine.measure(&t, &title);
+        v.push(text(t, title, x + 36.0, cy + 4.5));
+        if !e.detail.is_empty() && room - tw > 40.0 {
+            v.push(text(engine.ellipsize(&e.detail, &detail, room - tw - 8.0), detail, x + 36.0 + tw + 8.0, cy + 4.5));
+        }
+    }
+    if n == 0 {
+        let style = TextStyle { size: 14.0, opacity: o * 0.6, ..TextStyle::default() };
+        v.push(text(tr("Nothing in the last hour"), style, pill.x as f32 + 50.0, (pill.y + LIST_TOP) as f32 + 23.0));
+    }
+    v
+}
+
+/// Room the notifications button takes at Control Centre's top right.
+pub const NOTES_ROOM: f64 = 34.0;
+
+/// Control Centre's notifications button, at its top right: opens Rewind,
+/// the notifications (and songs, copies, calls…) of the last hour.
+pub fn cc_notes_button(pill: Rect) -> Rect {
+    Rect::new(pill.right() - 18.0 - 28.0, pill.y + 12.0, 28.0, 28.0)
+}
+
+pub fn cc_notes_button_elements(pill: Rect, count: usize, o: f32) -> Vec<Element> {
+    let r = cc_notes_button(pill);
+    let (x, y, s) = (r.x as f32, r.y as f32, r.w as f32);
+    let mut v = vec![
+        Element::Tile { x, y, w: s, h: s, radius: s / 2.0, color: WHITE, color2: WHITE, opacity: o * 0.14 },
+        Element::Icon { icon: Icon::Bell(0), x: x + 6.0, y: y + 6.0, size: 16.0, color: WHITE, opacity: o },
+    ];
+    // A dot while there is something to look back at.
+    if count > 0 {
+        v.push(Element::Tile {
+            x: x + s - 9.0,
+            y: y + 1.0,
+            w: 8.0,
+            h: 8.0,
+            radius: 4.0,
+            color: RED,
+            color2: RED,
+            opacity: o,
+        });
+    }
+    v
+}
+
+/// "Clear" at the top right of the notifications card (the phone's newest).
+pub fn notes_clear_button(pill: Rect) -> Rect {
+    Rect::new(pill.right() - PAD - 76.0, pill.y + 15.0, 76.0, 26.0)
+}
+
 /// Height of the system monitor panel.
 pub const SYSTEM_H: f64 = LIST_TOP + 3.0 * METER_H + 14.0;
 /// A line under the meters (network speed, battery health).
@@ -2892,6 +3006,8 @@ pub enum MenuAction {
     Shortcut(u8),
     /// Make the paired phone ring.
     RingPhone,
+    /// What the island showed in the last hour.
+    Rewind,
     Quit,
 }
 

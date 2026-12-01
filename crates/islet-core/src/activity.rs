@@ -208,6 +208,8 @@ pub struct Note {
     pub body: String,
     /// The paired phone's name for it, when it can be answered from here.
     pub reply: Option<String>,
+    /// The paired phone's name for it, so it can be cleared there too.
+    pub phone: Option<String>,
 }
 
 /// How long a new notification shows, and how many are kept.
@@ -246,6 +248,16 @@ pub enum Report {
     PhoneNav(Option<PhoneDirections>),
     /// A call on the paired phone (None when it ends or the phone goes).
     PhoneCall(Option<PhoneCall>),
+    /// A photo or screenshot from the phone, saved at `path`.
+    PhonePhoto {
+        path: String,
+        name: String,
+        screenshot: bool,
+    },
+    /// A button pressed on the phone's desk remote ("mute", "play_pause"…).
+    PhoneRemote(String),
+    /// What could be picked up from the phone (sent when it was put down).
+    PhoneHandoff(crate::phone::Handoff),
     /// An alarm started ringing (None when it stops or snoozes).
     Alarm(Option<crate::alarm::Alarm>),
     /// Wi-Fi / Bluetooth lists and connection progress.
@@ -545,6 +557,15 @@ impl Activities {
         self.notes.iter()
     }
 
+    /// The phone's notification `id` was cleared from here: it goes from the list.
+    pub fn forget_phone_note(&mut self, id: &str) {
+        let was_first = self.notes.front().is_some_and(|n| n.phone.as_deref() == Some(id));
+        self.notes.retain(|n| n.phone.as_deref() != Some(id));
+        if was_first {
+            self.note_until = 0.0;
+        }
+    }
+
     /// The phone's message `id` was answered: no more quick replies for it.
     pub fn answered(&mut self, id: &str) {
         for n in self.notes.iter_mut().filter(|n| n.reply.as_deref() == Some(id)) {
@@ -674,6 +695,8 @@ impl Activities {
                 self.nav = n;
                 true
             }
+            // The island itself acts on these (the shelf, its buttons, its offers).
+            Report::PhonePhoto { .. } | Report::PhoneRemote(_) | Report::PhoneHandoff(_) => false,
             Report::PhoneCall(c) => {
                 let call = c.map(|pc| {
                     // Its start stays put while the state doesn't change (each
@@ -780,6 +803,7 @@ impl Activities {
                     summary: crate::i18n::t("Copied from your phone").into(),
                     body: text,
                     reply: None,
+                    phone: None,
                 }),
                 t,
             ),

@@ -767,7 +767,7 @@ fn weather_corner(
     engine: &mut TextEngine,
 ) -> Vec<Element> {
     use islet_core::weather::format_temp;
-    let right = (pill.right() - PAD) as f32;
+    let right = (pill.right() - PAD - NOTES_ROOM) as f32;
     let temp_style =
         TextStyle { size: 22.0, weight: 600, opacity: o, tabular: true, align: Align::Right, ..TextStyle::default() };
     let temp = format_temp(w.temp_c, fahrenheit);
@@ -803,7 +803,7 @@ fn header(pill: Rect, row: ClockRow, view: &CcView, o: f32, engine: &mut TextEng
         if let Some(s) = suffix {
             v.push(text(s, TextStyle { size: 15.0, ..style }, x, t + 34.0));
         }
-        let room_end = right - if view.weather.is_some() { 92.0 } else { 0.0 };
+        let room_end = right - NOTES_ROOM as f32 - if view.weather.is_some() { 92.0 } else { 0.0 };
         v.extend(date_line(now, view.note, left, t + 55.0, room_end, false, o, engine));
     }
     if let Some(w) = view.weather {
@@ -863,6 +863,8 @@ fn dock_header(pill: Rect, row: ClockRow, view: &CcView, o: f32, engine: &mut Te
     let t = top(pill, row) as f32;
     let left = (pill.x + PAD) as f32;
     let right = (pill.right() - PAD) as f32;
+    // The weather keeps clear of the notifications button in the corner.
+    let wright = right - NOTES_ROOM as f32;
     let centre = (pill.x + pill.w / 2.0) as f32;
     let small = TextStyle { size: 12.0, weight: 500, opacity: o * 0.7, ..TextStyle::default() };
     let c = view.conn;
@@ -885,17 +887,17 @@ fn dock_header(pill: Rect, row: ClockRow, view: &CcView, o: f32, engine: &mut Te
         };
         let temp = format_temp(w.temp_c, view.fahrenheit);
         let tw = engine.measure(&temp, &temp_style);
-        v.push(text(temp, temp_style, right, t + 11.0));
+        v.push(text(temp, temp_style, wright, t + 11.0));
         v.push(Element::Icon {
             icon: sky_icon(w),
-            x: right - tw - 21.0,
+            x: wright - tw - 21.0,
             y: t - 2.0,
             size: 17.0,
             color: WHITE,
             opacity: o,
         });
         let credit = TextStyle { size: 9.0, opacity: o * 0.4, align: Align::Right, ..TextStyle::default() };
-        v.push(text("Open-Meteo", credit, right, t + 24.0));
+        v.push(text("Open-Meteo", credit, wright, t + 24.0));
     }
     if let Some(now) = view.now {
         let (time, suffix) = format_time(now, view.h24);

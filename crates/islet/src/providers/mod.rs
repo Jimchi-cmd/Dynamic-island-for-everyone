@@ -166,6 +166,9 @@ fn describe(r: &Report) -> String {
         ),
         Report::Navigation(None) => "navigation stopped".into(),
         // Where someone is going stays out of the log.
+        Report::PhonePhoto { screenshot, .. } => format!("phone photo (screenshot={screenshot})"),
+        Report::PhoneRemote(a) => format!("phone remote: {a}"),
+        Report::PhoneHandoff(h) => format!("phone handoff (empty={})", h.is_empty()),
         // Who is calling stays out of the log too.
         Report::PhoneCall(c) => format!(
             "phone call {}",

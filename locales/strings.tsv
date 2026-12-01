@@ -1238,3 +1238,9 @@ Call from {} on {}	Llamada de {} en {}	Appel de {} sur {}	Anruf von {} auf {}	Ch
 On a call with {}, {}	En llamada con {}, {}	En appel avec {}, {}	Im Gespräch mit {}, {}	Em chamada com {}, {}	Разговор с {}, {}	正在与{}通话，{}	{}と通話中、{}	في مكالمة مع {}، {}	{} के साथ कॉल पर, {}
 Unknown caller	Llamada desconocida	Appelant inconnu	Unbekannter Anrufer	Chamada desconhecida	Неизвестный абонент	未知来电	不明な発信者	متصل غير معروف	अज्ञात कॉलर
 Who is calling, with Answer and Decline on the computer	Quién llama, con Contestar y Rechazar en el ordenador	Qui appelle, avec Répondre et Refuser sur l'ordinateur	Wer anruft, mit Annehmen und Ablehnen am Computer	Quem está ligando, com Atender e Recusar no computador	Кто звонит, с кнопками «Ответить» и «Отклонить» на компьютере	来电者，并可在电脑上接听或拒接	発信者を表示し、コンピュータで応答・拒否できます	من المتصل، مع الرد والرفض على الكمبيوتر	कौन कॉल कर रहा है, कंप्यूटर पर जवाब दें और अस्वीकार करें के साथ
+Rewind	Rebobinar	Revoir	Rückblick	Rever	Недавнее	回顾	振り返り	استرجاع	पीछे देखें
+The last hour	La última hora	La dernière heure	Die letzte Stunde	A última hora	Последний час	过去一小时	直近1時間	الساعة الأخيرة	पिछला एक घंटा
+Nothing in the last hour	Nada en la última hora	Rien depuis une heure	Nichts in der letzten Stunde	Nada na última hora	За последний час ничего	过去一小时内没有内容	直近1時間は何もありません	لا شيء في الساعة الأخيرة	पिछले एक घंटे में कुछ नहीं
+Copy	Copiar	Copier	Kopieren	Copiar	Копировать	复制	コピー	نسخ	कॉपी करें
+Type…	Escribir…	Écrire…	Schreiben…	Escrever…	Написать…	输入…	入力…	اكتب…	लिखें…
+From your phone	Desde tu teléfono	Depuis votre téléphone	Vom Telefon	Do seu telefone	С вашего телефона	来自你的手机	スマートフォンから	من هاتفك	आपके फ़ोन से

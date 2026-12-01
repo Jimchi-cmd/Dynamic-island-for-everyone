@@ -24,6 +24,7 @@ pub mod phone;
 pub mod plugin;
 pub mod prefs;
 pub mod quicknote;
+pub mod rewind;
 pub mod screenshot;
 pub mod shelf;
 pub mod speedtest;

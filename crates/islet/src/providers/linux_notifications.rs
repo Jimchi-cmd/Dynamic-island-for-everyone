@@ -59,6 +59,7 @@ fn monitor(conn: &Connection, sink: &Sink) -> zbus::Result<()> {
             summary: plain_text(&summary),
             body: plain_text(&body),
             reply: None,
+            phone: None,
         }));
     }
     Ok(())

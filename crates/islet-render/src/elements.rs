@@ -67,6 +67,8 @@ pub enum Icon {
     /// Two switches, one on and one off (Control Centre).
     Controls,
     /// A microphone; struck through when muted.
+    /// A clock face inside an arrow going back round (Rewind).
+    History,
     /// A telephone handset; `true`: lying down (hang up / decline).
     Handset(bool),
     Mic(bool),
@@ -415,6 +417,16 @@ impl IconPainter<'_> {
                 pb.line_to(tip, 12.0);
                 pb.line_to(tail, 18.5);
                 self.stroke(pb.finish(), 2.6);
+            }
+            Icon::History => {
+                // Most of a circle, its open end an arrow pointing back, round clock hands.
+                let mut pb = PathBuilder::new();
+                arc(&mut pb, 12.0, 12.0, 8.0, -2.4, 5.2, true);
+                self.stroke(pb.finish(), 2.0);
+                self.line((4.2, 6.3), (5.0, 10.4), 2.0);
+                self.line((5.0, 10.4), (9.0, 9.2), 2.0);
+                self.line((12.0, 8.0), (12.0, 12.5), 2.0);
+                self.line((12.0, 12.5), (15.0, 14.0), 2.0);
             }
             Icon::Handset(down) => {
                 // A handset: ear and mouth pieces joined by a curved grip,
@@ -956,7 +968,8 @@ mod tests {
         p.pixels().iter().filter(|c| c.alpha() > 0).count()
     }
 
-    const ALL: [Icon; 61] = [
+    const ALL: [Icon; 62] = [
+        Icon::History,
         Icon::Handset(false),
         Icon::Handset(true),
         Icon::Turn(0),
