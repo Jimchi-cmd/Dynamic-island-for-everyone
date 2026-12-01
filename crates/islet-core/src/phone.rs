@@ -79,7 +79,7 @@ impl Channel {
     pub fn seal(&mut self, plain: &[u8]) -> Vec<u8> {
         self.sent += 1;
         let nonce = Self::nonce(self.side, self.sent);
-        let sealed = self.cipher.encrypt(Nonce::from_slice(&nonce), plain).unwrap_or_default();
+        let sealed = self.cipher.encrypt(&Nonce::from(nonce), plain).unwrap_or_default();
         let mut out = Vec::with_capacity(8 + sealed.len());
         out.extend_from_slice(&self.sent.to_be_bytes());
         out.extend_from_slice(&sealed);
@@ -96,7 +96,7 @@ impl Channel {
         }
         let from = if self.side == Side::Computer { Side::Phone } else { Side::Computer };
         let nonce = Self::nonce(from, counter);
-        let plain = self.cipher.decrypt(Nonce::from_slice(&nonce), sealed).map_err(|_| "not sealed with our key")?;
+        let plain = self.cipher.decrypt(&Nonce::from(nonce), sealed).map_err(|_| "not sealed with our key")?;
         self.received = counter;
         Ok(plain)
     }
