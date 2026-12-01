@@ -7498,6 +7498,52 @@ mod tests {
         assert_ne!(app.panel, Some(Panel::Pickup));
     }
 
+    /// Rewind on the laptop island, for visual review:
+    /// `ISLET_REWIND_SHEET=/path/out.png cargo test -p islet rewind_sheet`
+    #[test]
+    fn rewind_sheet() {
+        let Some(out) = std::env::var_os("ISLET_REWIND_SHEET") else { return };
+        use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
+        let mut engine = TextEngine::new();
+        let mut a = App::new(Demo::None, false);
+        a.set_time(NOW, 0.0);
+        a.report(phone_note("n1", true), 0.0);
+        a.report(
+            Report::Media(Some(MediaInfo {
+                title: "Midnight Drive".into(),
+                artist: "The Example Band".into(),
+                ..song(true)
+            })),
+            300.0,
+        );
+        a.report(Report::Media(None), 301.0);
+        a.report(Report::Shared("Pixel 8".into(), "Room 12B, second floor".into()), 600.0);
+        a.report(Report::PhoneCall(Some(ringing_call())), 900.0);
+        a.report(Report::PhoneCall(None), 905.0);
+        a.report(
+            Report::PhonePhoto {
+                path: "/tmp/Screenshot_0412.jpg".into(),
+                name: "Screenshot_0412.jpg".into(),
+                screenshot: true,
+            },
+            1200.0,
+        );
+        a.signal(Signal::Escape, 1201.0);
+        a.open_rewind(1500.0);
+        let t = 1504.0;
+        let (cw, ch) = (WINDOW.0 as u32, WINDOW.1 as u32);
+        let mut cell = Pixmap::new(cw, ch).unwrap();
+        let frame = a.frame(t);
+        islet_render::draw(&mut cell, &frame, 1.0);
+        let clip = islet_render::clip_mask(&frame, cw, ch, 1.0);
+        let els = a.elements(t, &mut engine);
+        islet_render::elements::draw_elements(&mut cell, &els, &mut engine, 1.0, clip.as_ref());
+        let mut sheet = Pixmap::new(cw, ch).unwrap();
+        sheet.fill(Color::from_rgba8(60, 62, 72, 255));
+        sheet.draw_pixmap(0, 0, cell.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        sheet.save_png(out).unwrap();
+    }
+
     #[test]
     fn the_phones_desk_remote_presses_the_computers_buttons() {
         let mut app = App::new(Demo::None, false);

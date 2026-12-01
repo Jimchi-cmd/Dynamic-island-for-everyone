@@ -23,6 +23,31 @@ sealed class Live {
         override val priority get() = 100
     }
 
+    /**
+     * The desk remote: while the phone lies charging by the paired
+     * computer, a remote for it (its music, its call's mute, the next
+     * event, its timer). `nextAt` and `timerEnd` are on this phone's clock.
+     */
+    data class Desk(
+        val computer: String,
+        val music: String,
+        val artist: String,
+        val playing: Boolean,
+        val call: String,
+        val muted: Boolean,
+        val next: String,
+        val nextAt: Long,
+        val timer: String,
+        val timerEnd: Long,
+        val timerLeft: Long,
+        val timerRunning: Boolean,
+    ) : Live() {
+        override val id get() = "desk"
+
+        /** Below anything of the phone's own. */
+        override val priority get() = 5
+    }
+
     /** Turn-by-turn directions from a maps app's notification. */
     data class Navigation(override val id: String, val title: String, val text: String, val app: String) : Live() {
         override val priority get() = 80

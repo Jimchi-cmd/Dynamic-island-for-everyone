@@ -38,6 +38,62 @@ class LooksTest {
     }
 
     @Test
+    fun the_bell_rewind_desk_remote_and_pick_up() {
+        val v = fresh()
+        val dm = ctx.resources.displayMetrics
+        val dir = System.getenv("ISLET_SHOTS")
+        fun shot(name: String, heightDp: Int = 380): Bitmap {
+            v.update()
+            v.settle()
+            repeat(25) {
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(16))
+                v.draw(Canvas(Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)))
+            }
+            val bmp = Bitmap.createBitmap(dm.widthPixels, (heightDp * dm.density).toInt(), Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(0xff2b2b33.toInt())
+            v.draw(Canvas(bmp))
+            if (dir != null) {
+                File(dir).mkdirs()
+                File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            return bmp
+        }
+        fun has(bmp: Bitmap, colour: Int): Boolean {
+            for (y in 0 until bmp.height step 2) for (x in 0 until bmp.width step 2) if (bmp.getPixel(x, y) == colour) return true
+            return false
+        }
+        val now = Isle.now()
+        Isle.island.past.clear()
+        Isle.weather = Weather(24.0, 2, true, 27.0, 18.0)
+        // Control Centre with its bell (and a red dot once there's something to look back at).
+        Isle.island.pop(Pop.Note("note:x", "WhatsApp", "Sam", "Lunch at one?"), now - 120_000)
+        Isle.island.dismissPop(now)
+        Isle.island.pop(Pop.Song("Midnight Drive", "The Example Band"), now - 60_000)
+        Isle.island.dismissPop(now)
+        Isle.island.longPress()
+        assertTrue("a red dot on the bell", has(shot("cc-bell", 260), 0xffff453a.toInt()))
+        // The bell: the last hour.
+        Isle.island.showHistory()
+        shot("rewind")
+        assertEquals(Scene.History, Isle.island.scene(Isle.now()))
+        Isle.island.close(Isle.now())
+        // The desk remote, open: the computer's call with a red Mute while muted.
+        Isle.island.put(
+            Live.Desk("My laptop", "Midnight Drive", "The Example Band", true, "Zoom", true, "Standup", now + 300_000, "Focus", now + 1_200_000, 1_200_000, true),
+            now,
+        )
+        Isle.island.open("desk")
+        assertTrue("the red Mute button", has(shot("desk-remote", 340), 0xffff453a.toInt()))
+        Isle.island.close(Isle.now())
+        Isle.island.remove("desk")
+        // Pick up where you left off: a notification-style pop-up with its buttons.
+        Isle.island.pop(Pop.Note(Isle.PICKUP, "Your computer", "Pick up where you left off", "Focus · 13:20 · example.com/a", listOf("Start timer", "Open page")), Isle.now())
+        shot("pickup", 200)
+        Isle.island.dismissPop(Isle.now())
+        Isle.weather = null
+    }
+
+    @Test
     fun synced_lyrics_give_the_small_music_pill_a_row() {
         val v = fresh()
         Isle.prefs.lyrics = true

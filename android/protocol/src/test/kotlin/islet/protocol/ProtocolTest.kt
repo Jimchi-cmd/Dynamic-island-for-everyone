@@ -106,7 +106,26 @@ class ProtocolTest {
         assertEquals(ToPhone.Pong, ToPhone.parse("""{ "t" : "pong" }"""))
         assertNull(ToPhone.parse("""{"t":"shell","cmd":"rm"}"""))
         assertNull(ToPhone.parse("not json"))
-        assertEquals(mapOf("a" to "b"), flatObject("""{"n":12,"a":"b","ok":true}"""))
+        assertEquals(mapOf("n" to "12", "a" to "b", "ok" to "true"), flatObject("""{"n":12,"a":"b","ok":true,"z":null}"""))
+        // The computer's desk remote and hand-over messages, as it writes them.
+        val desk = ToPhone.parse(
+            """{"t":"desk","music":"Song","artist":"","playing":true,"call":"Zoom","muted":false,"next":"Standup","next_in":300.0,"timer":"","timer_left":0.0,"timer_running":false}""",
+        ) as ToPhone.DeskState
+        assertEquals(Desk(music = "Song", playing = true, call = "Zoom", next = "Standup", nextIn = 300.0), desk.desk)
+        val offer = ToPhone.parse(
+            """{"t":"handoff","timer":"Focus","timer_left":800.0,"timer_running":true,"song":"","artist":"","link":"javascript:x","note":""}""",
+        ) as ToPhone.HandoffOffer
+        assertEquals(Handoff(timer = "Focus", timerLeft = 800.0, timerRunning = true), offer.handoff)
+        assertEquals(ToPhone.Dismiss("n4"), ToPhone.parse("""{"t":"dismiss","id":"n4"}"""))
+        assertEquals("""{"t":"remote","do":"mute"}""", FromPhone.remote("mute"))
+        assertEquals(
+            """{"t":"handoff","timer":"","timer_left":0,"timer_running":false,"song":"Song","artist":"Band","link":"","note":""}""",
+            FromPhone.handoff(Handoff(song = "Song", artist = "Band")),
+        )
+        assertEquals(
+            """{"t":"photo","id":"p1","name":"Shot.png","screenshot":true,"part":0,"parts":2,"data":"AAA"}""",
+            FromPhone.photo("p1", "Shot.png", true, 0, 2, "AAA"),
+        )
     }
 
     /** Plays the computer: one connection, as crates/islet/src/providers/phone.rs serves it. */

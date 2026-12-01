@@ -395,6 +395,12 @@ object Isle {
      * take text: a small box opens to type it in.
      */
     fun act(key: String, index: Int) {
+        if (key == PICKUP) {
+            pickupActs.getOrNull(index)?.invoke()
+            island.dismissPop(now())
+            changed()
+            return
+        }
         val action = extras[key]?.raw?.getOrNull(index) ?: return
         island.dismissPop(now())
         if (!action.remoteInputs.isNullOrEmpty()) {
@@ -404,6 +410,127 @@ object Isle {
             send(action.actionIntent)
         }
         changed()
+    }
+
+    // ---- The paired computer: the desk remote, and picking up where you left off ----
+
+    /** What the computer last said its desk remote should show, when, and its name. */
+    private var deskState: islet.protocol.Desk? = null
+    private var deskAt = 0L
+    private var computerName = ""
+
+    /** The computer told its desk remote what's on (on the main thread). */
+    fun desk(d: islet.protocol.Desk, computer: String) {
+        main.post {
+            deskState = d
+            deskAt = now()
+            computerName = computer
+            syncDesk()
+        }
+    }
+
+    /** The desk remote shows while the phone charges by a connected computer that has something on. */
+    fun syncDesk() {
+        if (!started) return
+        val d = deskState
+        val show = d != null && !d.isEmpty && charging && Hub.computer != null && Store.deskRemote(app)
+        if (show && d != null) {
+            island.put(
+                Live.Desk(
+                    computer = computerName,
+                    music = d.music,
+                    artist = d.artist,
+                    playing = d.playing,
+                    call = d.call,
+                    muted = d.muted,
+                    next = d.next,
+                    nextAt = deskAt + (d.nextIn * 1000).toLong(),
+                    timer = d.timer,
+                    timerEnd = deskAt + (d.timerLeft * 1000).toLong(),
+                    timerLeft = (d.timerLeft * 1000).toLong(),
+                    timerRunning = d.timerRunning,
+                ),
+                now(),
+            )
+        } else {
+            island.remove("desk")
+        }
+        changed()
+    }
+
+    /** A button on the desk remote: pressed on the computer. */
+    fun remote(action: String) {
+        IsletListener.instance?.remote(action)
+    }
+
+    const val PICKUP = "pickup"
+    private var offer: Pair<islet.protocol.Handoff, Long>? = null
+    private var pickupActs: List<() -> Unit> = emptyList()
+
+    /** The computer was left a few minutes ago: what was going on there, to offer on the next unlock. */
+    fun offer(h: islet.protocol.Handoff) {
+        main.post { offer = if (h.isEmpty) null else h to now() }
+    }
+
+    /** The phone was just unlocked: offer what the computer was doing, if that was lately. */
+    fun unlocked() {
+        val (h, at) = offer ?: return
+        offer = null
+        if (!started || now() - at > 30 * 60_000L) return
+        val labels = ArrayList<String>()
+        val acts = ArrayList<() -> Unit>()
+        val said = ArrayList<String>()
+        if (h.timer.isNotEmpty() && h.timerLeft > 5) {
+            said.add("${h.timer} · ${Format.clock((h.timerLeft * 1000).toLong())}")
+            labels.add(T.t("Start timer"))
+            acts.add {
+                startFocus(h.timerLeft / 60.0, h.timer)
+                island.open("timer")
+            }
+        }
+        if (h.link.isNotEmpty()) {
+            said.add(h.link.removePrefix("https://").take(40))
+            labels.add(T.t("Open page"))
+            acts.add { start(Intent(Intent.ACTION_VIEW, Uri.parse(h.link))) }
+        }
+        if (h.song.isNotEmpty()) {
+            said.add(listOf(h.song, h.artist).filter { it.isNotEmpty() }.joinToString(" – "))
+            labels.add(T.t("Play here"))
+            acts.add {
+                // Android's own "play this" request: the music app the user picks answers it.
+                start(
+                    Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                        .putExtra(android.app.SearchManager.QUERY, "${h.song} ${h.artist}".trim())
+                        .putExtra(MediaStore_EXTRA_FOCUS, "vnd.android.cursor.item/audio"),
+                )
+            }
+        }
+        if (h.note.isNotEmpty()) {
+            said.add(h.note.lineSequence().first().take(40))
+            labels.add(T.t("Copy note"))
+            acts.add {
+                app.getSystemService(android.content.ClipboardManager::class.java)
+                    ?.setPrimaryClip(android.content.ClipData.newPlainText("Islet", h.note))
+            }
+        }
+        if (labels.isEmpty()) return
+        pickupActs = acts.take(2)
+        pop(Pop.Note(PICKUP, T.t("Your computer"), T.t("Pick up where you left off"), said.joinToString(" · "), labels.take(2)))
+    }
+
+    private const val MediaStore_EXTRA_FOCUS = "android.intent.extra.focus"
+
+    /** What the phone is doing, for the computer to pick up when it's put down. */
+    fun handoff(): islet.protocol.Handoff {
+        val t = now()
+        val music = island.get("music") as? Live.Music
+        return islet.protocol.Handoff(
+            timer = if (focus.active && focus.left(t) > 5_000) focus.label else "",
+            timerLeft = if (focus.active) focus.left(t) / 1000.0 else 0.0,
+            timerRunning = focus.active && !focus.paused,
+            song = music?.title.orEmpty(),
+            artist = music?.artist.orEmpty(),
+        )
     }
 
     /** The flashlight's activity on the island while it is on (if wanted), gone when it is off. */

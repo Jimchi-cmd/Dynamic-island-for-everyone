@@ -129,7 +129,7 @@ class Geometry(
         Scene.Controls -> centered(cardWidth, controlsHeight, 40.0 * k)
         Scene.Toggles -> centered(cardWidth, 292.0, 40.0 * k)
         Scene.Peek -> centered(idleWidth + 2 * (wing + 30 * k), idleHeight + 4 * k, (idleHeight + 4 * k) / 2)
-        Scene.Calendar -> centered(cardWidth, 344.0, 40.0 * k)
+        Scene.Calendar, Scene.History -> centered(cardWidth, 344.0, 40.0 * k)
     }
 
     /** A pop-up that grows downward (see `popsDown`). */
@@ -174,6 +174,7 @@ class Geometry(
         is Live.Music -> MUSIC_CARD + if (musicLyrics) MUSIC_LYRICS else 0.0
         is Live.Call -> 120.0
         is Live.Navigation -> 120.0
+        is Live.Desk -> 240.0
         is Live.Stopwatch -> 140.0
         null -> controlsHeight
         else -> 128.0

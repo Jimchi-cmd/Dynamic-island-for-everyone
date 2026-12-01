@@ -27,6 +27,15 @@ interface LinkListener {
 
     /** A button on the computer's call card: "answer", "decline" or "hang_up". */
     fun onCallAction(action: String) {}
+
+    /** Clear notification `id` (cleared on the computer). */
+    fun onDismiss(id: String) {}
+
+    /** What the desk remote shows. */
+    fun onDesk(desk: Desk) {}
+
+    /** The computer was left: what was going on there. */
+    fun onHandoff(handoff: Handoff) {}
 }
 
 /**
@@ -166,6 +175,9 @@ class Link(private val pairing: Pairing, private val phoneName: String, private 
                     is ToPhone.Ring -> listener.onRing()
                     is ToPhone.Send -> listener.onSend(msg.text)
                     is ToPhone.Call -> listener.onCallAction(msg.action)
+                    is ToPhone.Dismiss -> listener.onDismiss(msg.id)
+                    is ToPhone.DeskState -> listener.onDesk(msg.desk)
+                    is ToPhone.HandoffOffer -> listener.onHandoff(msg.handoff)
                     else -> {} // pong, or something newer: nothing to do
                 }
             }

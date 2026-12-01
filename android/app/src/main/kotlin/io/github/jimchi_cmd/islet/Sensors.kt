@@ -193,6 +193,7 @@ object Sensors {
         val was = Isle.battery
         Isle.battery = percent
         Isle.charging = charging
+        if (pluggedChanged) Isle.syncDesk()
         if (first) return
         if (Isle.prefs.popPower) {
             if (pluggedChanged) Isle.pop(Pop.Charging(percent, charging))

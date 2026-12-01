@@ -13,6 +13,9 @@ object Store {
     private const val MEDIA = "send_media"
     private const val NAV = "send_nav"
     private const val CALLS = "send_calls"
+    private const val PHOTOS = "send_photos"
+    private const val DESK = "desk_remote"
+    private const val HANDOFF = "handoff"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -33,6 +36,21 @@ object Store {
     fun sendNav(context: Context) = prefs(context).getBoolean(NAV, true)
 
     fun sendCalls(context: Context) = prefs(context).getBoolean(CALLS, true)
+
+    /** New photos and screenshots to the computer: off until switched on (they're private). */
+    fun sendPhotos(context: Context) = prefs(context).getBoolean(PHOTOS, false)
+
+    fun setSendPhotos(context: Context, on: Boolean) = prefs(context).edit().putBoolean(PHOTOS, on).apply()
+
+    /** The desk remote while charging by the computer. */
+    fun deskRemote(context: Context) = prefs(context).getBoolean(DESK, true)
+
+    fun setDeskRemote(context: Context, on: Boolean) = prefs(context).edit().putBoolean(DESK, on).apply()
+
+    /** Picking up where you left off, both ways. */
+    fun handoff(context: Context) = prefs(context).getBoolean(HANDOFF, true)
+
+    fun setHandoff(context: Context, on: Boolean) = prefs(context).edit().putBoolean(HANDOFF, on).apply()
 
     fun setSendCalls(context: Context, on: Boolean) = prefs(context).edit().putBoolean(CALLS, on).apply()
 

@@ -62,9 +62,66 @@ object FromPhone {
     ) = """{"t":"call","name":${jsonString(name)},"app":${jsonString(app)},"state":${jsonString(state)},""" +
         """"secs":${number(secs)},"answer":$answer,"decline":$decline,"hang_up":$hangUp}"""
 
+    /** One part of a photo (`data`: base64 of at most PHOTO_PART bytes), numbered from 0. */
+    fun photo(id: String, name: String, screenshot: Boolean, part: Int, parts: Int, data: String) =
+        """{"t":"photo","id":${jsonString(id)},"name":${jsonString(name)},"screenshot":$screenshot,""" +
+            """"part":$part,"parts":$parts,"data":${jsonString(data)}}"""
+
+    /** A button on the desk remote: "mute", "play_pause", "next", "previous" or "timer". */
+    fun remote(action: String) = """{"t":"remote","do":${jsonString(action)}}"""
+
+    /** What the computer could pick up (sent when the phone is put down). */
+    fun handoff(h: Handoff) =
+        """{"t":"handoff","timer":${jsonString(h.timer)},"timer_left":${number(h.timerLeft)},"timer_running":${h.timerRunning},""" +
+            """"song":${jsonString(h.song)},"artist":${jsonString(h.artist)},"link":${jsonString(h.link)},"note":${jsonString(h.note)}}"""
+
     const val PING = """{"t":"ping"}"""
 
     private fun number(v: Double) = if (v.isFinite() && v > 0) String.format(java.util.Locale.ROOT, "%.3f", v) else "0"
+}
+
+/** The largest piece of a photo in one message (bytes, before base64). */
+const val PHOTO_PART = 32 * 1024
+
+/** Something to carry on with on the other device; every field may be empty. */
+data class Handoff(
+    val timer: String = "",
+    val timerLeft: Double = 0.0,
+    val timerRunning: Boolean = false,
+    val song: String = "",
+    val artist: String = "",
+    val link: String = "",
+    val note: String = "",
+) {
+    val isEmpty get() = timer.isEmpty() && song.isEmpty() && link.isEmpty() && note.isEmpty()
+
+    companion object {
+        fun from(f: Map<String, String>) = Handoff(
+            timer = f["timer"].orEmpty(),
+            timerLeft = f["timer_left"]?.toDoubleOrNull() ?: 0.0,
+            timerRunning = f["timer_running"] == "true",
+            song = f["song"].orEmpty(),
+            artist = f["artist"].orEmpty(),
+            link = f["link"].orEmpty().takeIf { it.startsWith("https://") && it.none { c -> c.isWhitespace() } }.orEmpty(),
+            note = f["note"].orEmpty().take(MAX_TEXT),
+        )
+    }
+}
+
+/** What the phone's desk remote shows about the computer; every field may be empty. */
+data class Desk(
+    val music: String = "",
+    val artist: String = "",
+    val playing: Boolean = false,
+    val call: String = "",
+    val muted: Boolean = false,
+    val next: String = "",
+    val nextIn: Double = 0.0,
+    val timer: String = "",
+    val timerLeft: Double = 0.0,
+    val timerRunning: Boolean = false,
+) {
+    val isEmpty get() = music.isEmpty() && call.isEmpty() && next.isEmpty() && timer.isEmpty()
 }
 
 /** What the computer may ask of a call. */
@@ -94,6 +151,15 @@ sealed class ToPhone {
     /** Press a button on the phone's call: "answer", "decline" or "hang_up". */
     data class Call(val action: String) : ToPhone()
 
+    /** Clear the phone's notification `id` (from `FromPhone.note`). */
+    data class Dismiss(val id: String) : ToPhone()
+
+    /** What the desk remote shows. */
+    data class DeskState(val desk: Desk) : ToPhone()
+
+    /** What could be picked up on the phone, sent when the computer is left. */
+    data class HandoffOffer(val handoff: Handoff) : ToPhone()
+
     companion object {
         /** Null for anything this version doesn't know. */
         fun parse(json: String): ToPhone? {
@@ -106,13 +172,29 @@ sealed class ToPhone {
                 "ring" -> Ring
                 "send" -> Send((fields["text"] ?: return null).take(MAX_TEXT))
                 "call" -> fields["do"]?.takeIf { it in CALL_ACTIONS }?.let { Call(it) }
+                "dismiss" -> fields["id"]?.takeIf { it.isNotEmpty() && it.length <= 64 }?.let { Dismiss(it) }
+                "desk" -> DeskState(
+                    Desk(
+                        music = fields["music"].orEmpty(),
+                        artist = fields["artist"].orEmpty(),
+                        playing = fields["playing"] == "true",
+                        call = fields["call"].orEmpty(),
+                        muted = fields["muted"] == "true",
+                        next = fields["next"].orEmpty(),
+                        nextIn = fields["next_in"]?.toDoubleOrNull() ?: 0.0,
+                        timer = fields["timer"].orEmpty(),
+                        timerLeft = fields["timer_left"]?.toDoubleOrNull() ?: 0.0,
+                        timerRunning = fields["timer_running"] == "true",
+                    ),
+                )
+                "handoff" -> HandoffOffer(Handoff.from(fields))
                 else -> null
             }
         }
     }
 }
 
-/** The string fields of a flat JSON object (other values are skipped). */
+/** The fields of a flat JSON object: strings, and numbers, true and false as their text (null and nesting are refused or skipped). */
 fun flatObject(json: String): Map<String, String>? {
     val s = json.trim()
     if (s.length < 2 || s.first() != '{' || s.last() != '}') return null
@@ -162,10 +244,12 @@ fun flatObject(json: String): Map<String, String>? {
         if (i < s.length && s[i] == '"') {
             out[key] = string() ?: return null
         } else {
-            // A number, true, false or null: not needed, skipped.
+            // A number, true, false or null: kept as its text (null left out).
             val start = i
             while (i < s.length && s[i] != ',' && s[i] != '}') i++
-            if (i == start || s.substring(start, i).any { it == '{' || it == '[' }) return null
+            val raw = s.substring(start, i).trim()
+            if (raw.isEmpty() || raw.any { it == '{' || it == '[' }) return null
+            if (raw != "null") out[key] = raw
         }
         skipSpace()
         if (i < s.length && s[i] == ',') i++

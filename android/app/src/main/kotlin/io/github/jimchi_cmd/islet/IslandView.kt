@@ -122,6 +122,9 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         const val CLOSE_DAMPING = 0.8
         const val SWIPE = 36f
 
+        /** Room the bell takes at Control Centre's top right (dp). */
+        const val BELL_ROOM = 34f
+
         /** Control Centre's background photo, in the app's own files. */
         const val CC_PHOTO = "control-centre.jpg"
 
@@ -152,6 +155,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
     private val dim = 0xff2c2c2e.toInt()
     private val green = 0xff32d74b.toInt()
     private val red = 0xffff453a.toInt()
+    private val pink = 0xffff375f.toInt()
     private val orange = 0xffff9f0a.toInt()
     private val cyan = 0xff64d2ff.toInt()
     private val blue = 0xff0a84ff.toInt()
@@ -322,7 +326,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
      */
     private fun drawFitted(c: Canvas, s: Scene, area: RectF) {
         val own = boxFor(s)?.let { RectF((it.x * dp).toFloat(), (it.y * dp).toFloat(), (it.right * dp).toFloat(), (it.bottom * dp).toFloat()) }
-        val card = s is Scene.Expanded || s == Scene.Controls || s == Scene.Toggles || s == Scene.Calendar
+        val card = s is Scene.Expanded || s == Scene.Controls || s == Scene.Toggles || s == Scene.Calendar || s == Scene.History
         if (own == null || (abs(own.width() - area.width()) < 1f && abs(own.height() - area.height()) < 1f)) {
             drawScene(c, s, area)
             return
@@ -554,7 +558,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         }
         // A card closing into the small pill hands over as the outline shrinks,
         // not only as time passes, so the pill's contents are there in time.
-        fun isCard(sc: Scene?) = sc is Scene.Expanded || sc == Scene.Controls || sc == Scene.Toggles || sc == Scene.Calendar
+        fun isCard(sc: Scene?) = sc is Scene.Expanded || sc == Scene.Controls || sc == Scene.Toggles || sc == Scene.Calendar || sc == Scene.History
         val pNew = when {
             isCard(old) && !isCard(shown) -> maxOf(p, grown)
             // A notification going: the pill's own words wait until the
@@ -626,6 +630,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
             Scene.Toggles -> drawControls(c, box)
             Scene.Peek -> drawPeek(c, box)
             Scene.Calendar -> drawCalendar(c, box)
+            Scene.History -> drawHistory(c, box)
         }
     }
 
@@ -963,6 +968,11 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                 bars(c, rx + 4 * dp, cy, 14f, Isle.artColor?.let { it or 0xff000000.toInt() } ?: white, live.playing)
                 if (box.height() > h + 8 * dp) lyricsRow(c, box, box.top + h)
             }
+            is Live.Desk -> {
+                val (i, colour) = deskIcon(live)
+                icon(c, i, lx, cy, 14f, colour)
+                side(deskSide(live, now), colour)
+            }
             is Live.Call -> {
                 icon(c, Icon.Phone, lx, cy, 14f, green)
                 if (live.since > 0) side(Format.elapsed(now - live.since), green) else bars(c, rx + 4 * dp, cy, 14f, green, true)
@@ -1018,6 +1028,11 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                 if (!bitmap(c, Isle.art, lx - 11 * dp, cy - 11 * dp, 22f, 6f) && !drawable(c, Isle.playerIcon, lx, cy, 20f)) icon(c, Icon.Music, lx, cy, 16f, white)
                 bars(c, rx + 8 * dp, cy, 16f, Isle.artColor?.let { it or 0xff000000.toInt() } ?: white, live.playing)
                 if (box.height() > h + 8 * dp) lyricsRow(c, box, box.top + h)
+            }
+            is Live.Desk -> {
+                val (i, colour) = deskIcon(live)
+                icon(c, i, lx, cy, 16f, colour)
+                write(c, deskSide(live, now), rx + 8 * dp, cy + 5 * dp, 14f, colour, bold = true, max = wing, align = Paint.Align.RIGHT)
             }
             is Live.Call -> {
                 val pulse = if (live.since == 0L) (0.6f + 0.4f * sin(SystemClock.uptimeMillis() / 180.0).toFloat()) else 1f
@@ -1115,6 +1130,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
             is Live.Progress -> ring(c, cx, cy, 7f, eased(live.id, live.percent), blue)
             is Live.Lesson -> icon(c, Icon.Book, cx, cy, 14f, cyan)
             is Live.Flashlight -> icon(c, Icon.Flashlight, cx, cy, 14f, yellow)
+            is Live.Desk -> deskIcon(live).let { (i, colour) -> icon(c, i, cx, cy, 14f, colour) }
         }
         hits.add(Hit(RectF(l, t, l + s, t + s)) { Isle.island.open(live.id); Isle.changed() })
     }
@@ -1393,6 +1409,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         when (live) {
             null -> drawClockCard(c, box)
             is Live.Music -> drawMusic(c, live, box)
+            is Live.Desk -> drawDesk(c, live, box)
             is Live.Call -> {
                 val cy = box.top + box.height() / 2
                 fill.color = 0xff3a3a3c.toInt()
@@ -1668,21 +1685,23 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         // The time, big, with AM/PM smaller beside it; the date under it.
         val weather = Isle.weather
         val time = shortTime(now)
-        val room = (right - left) * if (weather != null) 0.58f else 0.8f
+        val room = (right - left - BELL_ROOM * dp) * if (weather != null) 0.62f else 0.85f
         val size = fit(time, room, 52f, 34f, bold = true)
         val tw = write(c, time, left, top + 74 * dp, size, white, bold = true)
         if (!h24) write(c, T.date("a", now), left + tw + 6 * dp, top + 74 * dp, 20f, white, bold = true)
         write(c, T.date("EEEEdMMMM", now), left + 2 * dp, top + 102 * dp, 15f, 0x99ffffff.toInt(), max = room + 30 * dp)
-        // The weather in the corner, with Open-Meteo's credit.
+        // The weather in the corner (left of the bell), with Open-Meteo's credit.
         weather?.let { w ->
             val p = Isle.prefs
-            write(c, Format.temperature(w.celsius, p.fahrenheit), right, top + 58 * dp, 30f, white, bold = true, align = Paint.Align.RIGHT)
-            icon(c, Icons.sky(w.sky, w.day), right - 90 * dp, top + 46 * dp, 28f, white)
+            val wr = right - BELL_ROOM * dp
+            write(c, Format.temperature(w.celsius, p.fahrenheit), wr, top + 58 * dp, 30f, white, bold = true, align = Paint.Align.RIGHT)
+            icon(c, Icons.sky(w.sky, w.day), wr - 90 * dp, top + 46 * dp, 28f, white)
             if (w.highC != null && w.lowC != null) {
-                write(c, T.f("H {}  L {}", Format.temperature(w.highC!!, p.fahrenheit), Format.temperature(w.lowC!!, p.fahrenheit)), right, top + 80 * dp, 12.5f, 0x99ffffff.toInt(), align = Paint.Align.RIGHT)
+                write(c, T.f("H {}  L {}", Format.temperature(w.highC!!, p.fahrenheit), Format.temperature(w.lowC!!, p.fahrenheit)), wr, top + 80 * dp, 12.5f, 0x99ffffff.toInt(), align = Paint.Align.RIGHT)
             }
-            write(c, "Open-Meteo", right, top + 102 * dp, 10f, 0x66ffffff, align = Paint.Align.RIGHT)
+            write(c, "Open-Meteo", wr, top + 102 * dp, 10f, 0x66ffffff, align = Paint.Align.RIGHT)
         }
+        bell(c, box)
         // Row one: Wi-Fi and Bluetooth (blue while on, with the names), then three round buttons.
         val bh = 32 * dp
         val gap = 10 * dp
@@ -1828,6 +1847,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                 is Live.Progress -> T.t("Download")
                 is Live.Lesson -> T.t("Lesson")
                 is Live.Flashlight -> T.t("Flashlight")
+                is Live.Desk -> T.t("Your computer")
             }
             Isle.island.openedFromCalendar -> T.t("Calendar")
             else -> null
@@ -1934,11 +1954,13 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
             val net = if (!Isle.wifiOn) T.t("Wi-Fi off") else Isle.wifiName ?: T.t("Wi-Fi")
             write(c, net, left + 21 * dp, top + 12 * dp, 13f, 0xb3ffffff.toInt(), max = (right - left) / 2)
             weather?.let { w ->
+                val wr = right - BELL_ROOM * dp
                 val temp = Format.temperature(w.celsius, Isle.prefs.fahrenheit)
-                val tw = write(c, temp, right, top + 12 * dp, 14f, white, bold = true, align = Paint.Align.RIGHT)
-                icon(c, Icons.sky(w.sky, w.day), right - tw - 13 * dp, top + 7 * dp, 18f, white)
-                write(c, "Open-Meteo", right, top + 26 * dp, 9.5f, 0x66ffffff, align = Paint.Align.RIGHT)
+                val tw = write(c, temp, wr, top + 12 * dp, 14f, white, bold = true, align = Paint.Align.RIGHT)
+                icon(c, Icons.sky(w.sky, w.day), wr - tw - 13 * dp, top + 7 * dp, 18f, white)
+                write(c, "Open-Meteo", wr, top + 26 * dp, 9.5f, 0x66ffffff, align = Paint.Align.RIGHT)
             }
+            bell(c, box)
             val time = shortTime(now)
             val size = fit(time, (right - left) * 0.7f, 62f, 40f, bold = true)
             val tw = measure(time, size, true)
@@ -1975,14 +1997,16 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
         write(c, T.date("EEEEdMMMM", now), left + 2 * dp, top + 62 * dp, 14f, dimText, max = (right - left) * if (weather != null) 0.66f else 1f)
         weather?.let { w ->
             val p = Isle.prefs
+            val wr = right - BELL_ROOM * dp
             val temp = Format.temperature(w.celsius, p.fahrenheit)
-            val ww = write(c, temp, right, top + 31 * dp, 24f, white, bold = true, align = Paint.Align.RIGHT)
-            icon(c, Icons.sky(w.sky, w.day), right - ww - 18 * dp, top + 22 * dp, 24f, white)
+            val ww = write(c, temp, wr, top + 31 * dp, 24f, white, bold = true, align = Paint.Align.RIGHT)
+            icon(c, Icons.sky(w.sky, w.day), wr - ww - 18 * dp, top + 22 * dp, 24f, white)
             if (w.highC != null && w.lowC != null) {
-                write(c, T.f("H {}  L {}", Format.temperature(w.highC!!, p.fahrenheit), Format.temperature(w.lowC!!, p.fahrenheit)), right, top + 48 * dp, 12f, dimText, align = Paint.Align.RIGHT)
+                write(c, T.f("H {}  L {}", Format.temperature(w.highC!!, p.fahrenheit), Format.temperature(w.lowC!!, p.fahrenheit)), wr, top + 48 * dp, 12f, dimText, align = Paint.Align.RIGHT)
             }
-            write(c, "Open-Meteo", right, top + 62 * dp, 9.5f, 0x66ffffff, align = Paint.Align.RIGHT)
+            write(c, "Open-Meteo", wr, top + 62 * dp, 9.5f, 0x66ffffff, align = Paint.Align.RIGHT)
         }
+        bell(c, box)
         val b = top + ControlCentre.HEAD.toFloat() * dp
         val bh = ControlCentre.BODY.toFloat() * dp
         val tile = 0x1affffff
@@ -2150,6 +2174,155 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
     }
 
     /** The month, today ringed, and timer buttons below. */
+    /** Control Centre's bell, at its top right: what the island showed in the last hour. */
+    private fun bell(c: Canvas, box: RectF) {
+        val r = 14 * dp
+        val cx = box.right - 18 * dp - r
+        val cy = box.top + 12 * dp + r
+        fill.color = 0x24ffffff
+        c.drawCircle(cx, cy, r, fill)
+        icon(c, Icon.Bell, cx, cy, 15f, white)
+        if (Isle.island.past.recent(Isle.now()).isNotEmpty()) {
+            fill.color = red
+            c.drawCircle(cx + r * 0.62f, cy - r * 0.62f, 4 * dp, fill)
+        }
+        hits.add(Hit(RectF(cx - r - 6 * dp, cy - r - 6 * dp, cx + r + 6 * dp, cy + r + 6 * dp)) {
+            Isle.island.showHistory()
+            Isle.changed()
+        })
+    }
+
+    /** The desk remote's mark: the microphone while the computer is on a call, else what it plays or counts. */
+    private fun deskIcon(d: Live.Desk): Pair<Icon, Int> = when {
+        d.call.isNotEmpty() -> Icon.Mic to if (d.muted) red else green
+        d.timerRunning -> Icon.Timer to orange
+        d.music.isNotEmpty() -> Icon.Music to white
+        else -> Icon.Calendar to red
+    }
+
+    /** What the small island says beside it: muted, the timer, the next event. */
+    private fun deskSide(d: Live.Desk, now: Long): String = when {
+        d.call.isNotEmpty() -> if (d.muted) T.t("Muted") else T.t("Mic on")
+        d.timerRunning -> Format.clock(d.timerEnd - now)
+        d.next.isNotEmpty() && d.nextAt > now -> Format.until(d.nextAt - now).removePrefix("in ")
+        else -> ""
+    }
+
+    /**
+     * The desk remote, open: the computer's call with a big mute button, its
+     * music with back, play and skip, the next event, and its timer.
+     */
+    private fun drawDesk(c: Canvas, d: Live.Desk, box: RectF) {
+        val pad = 20 * dp
+        val l = box.left + pad
+        val r = box.right - pad
+        val now = Isle.now()
+        // The rows sit at the bottom of the card, however many there are.
+        val rows = (if (d.call.isNotEmpty()) 60 else 0) + (if (d.music.isNotEmpty()) 52 else 0) +
+            (if (d.timer.isNotEmpty()) 40 else 0) + (if (d.next.isNotEmpty() && d.nextAt > now) 32 else 0)
+        var y = box.bottom - (rows + 30) * dp
+        write(c, T.f("Remote for {}", d.computer), l, y, 12.5f, grey, max = r - l)
+        y += 14 * dp
+        fun send(action: String) {
+            Isle.remote(action)
+            Isle.changed()
+        }
+        if (d.call.isNotEmpty()) {
+            val cy = y + 26 * dp
+            write(c, d.call, l, cy - 2 * dp, 16f, white, bold = true, max = r - l - 130 * dp)
+            write(c, if (d.muted) T.t("Muted") else T.t("Your microphone is on"), l, cy + 16 * dp, 13f, grey, max = r - l - 130 * dp)
+            fill.color = if (d.muted) red else 0xff3a3a3c.toInt()
+            rect.set(r - 116 * dp, cy - 20 * dp, r, cy + 20 * dp)
+            c.drawRoundRect(rect, 20 * dp, 20 * dp, fill)
+            icon(c, Icon.Mic, rect.left + 22 * dp, cy, 18f, white)
+            write(c, if (d.muted) T.t("Unmute") else T.t("Mute"), rect.left + 40 * dp, cy + 5 * dp, 15f, white, bold = true)
+            hits.add(Hit(RectF(rect)) { send("mute") })
+            y += 60 * dp
+        }
+        if (d.music.isNotEmpty()) {
+            val cy = y + 22 * dp
+            icon(c, Icon.Music, l + 8 * dp, cy, 16f, white)
+            write(c, d.music, l + 26 * dp, cy - 2 * dp, 14f, white, bold = true, max = r - l - 150 * dp)
+            write(c, d.artist, l + 26 * dp, cy + 15 * dp, 12.5f, grey, max = r - l - 150 * dp)
+            button(c, r - 108 * dp, cy, 36f, dim, Icon.Previous) { send("previous") }
+            button(c, r - 62 * dp, cy, 40f, white, if (d.playing) Icon.Pause else Icon.Play, Color.BLACK) { send("play_pause") }
+            button(c, r - 16 * dp, cy, 36f, dim, Icon.Next) { send("next") }
+            y += 52 * dp
+        }
+        if (d.timer.isNotEmpty()) {
+            val cy = y + 18 * dp
+            icon(c, Icon.Timer, l + 8 * dp, cy, 16f, orange)
+            val left = if (d.timerRunning) d.timerEnd - now else d.timerLeft
+            write(c, "${d.timer} · ${Format.clock(left)}", l + 26 * dp, cy + 5 * dp, 14f, orange, bold = true, max = r - l - 70 * dp)
+            button(c, r - 16 * dp, cy, 34f, dim, if (d.timerRunning) Icon.Pause else Icon.Play) { send("timer") }
+            y += 40 * dp
+        }
+        if (d.next.isNotEmpty() && d.nextAt > now) {
+            val cy = y + 16 * dp
+            icon(c, Icon.Calendar, l + 8 * dp, cy, 15f, red)
+            write(c, "${d.next} · ${Format.until(d.nextAt - now)}", l + 26 * dp, cy + 5 * dp, 13.5f, white, max = r - l - 26 * dp)
+        }
+    }
+
+    /** How many history rows fit on the card. */
+    private val historyRows = 5
+
+    /** The last hour, newest first: a tap opens a message again; swipe up or down for more. */
+    private fun drawHistory(c: Canvas, box: RectF) {
+        val pad = 20 * dp
+        val l = box.left + pad
+        val r = box.right - pad
+        val t = box.top + pad
+        val now = Isle.now()
+        // The way back to Control Centre, then the title.
+        backButton(c, T.t("Control Centre"), l, box.top + 10 * dp)
+        icon(c, Icon.Bell, l + 8 * dp, t + 34 * dp, 17f, white)
+        write(c, T.t("Rewind"), l + 24 * dp, t + 40 * dp, 17f, white, bold = true)
+        write(c, T.t("The last hour"), r, t + 40 * dp, 12.5f, grey, align = Paint.Align.RIGHT)
+        val all = Isle.island.past.recent(now)
+        if (all.isEmpty()) {
+            write(c, T.t("Nothing in the last hour"), l, t + 90 * dp, 14f, grey)
+            return
+        }
+        val rowH = 42 * dp
+        val shown = all.drop(Isle.island.historyScroll).take(historyRows)
+        shown.forEachIndexed { i, e ->
+            val cy = t + 76 * dp + i * rowH
+            val (ic, colour) = when (e.kind) {
+                islet.island.History.Kind.Message -> Icon.Note to green
+                islet.island.History.Kind.Song -> Icon.Music to pink
+                islet.island.History.Kind.Payment -> Icon.Check to green
+                islet.island.History.Kind.Screenshot -> Icon.Screenshot to white
+                islet.island.History.Kind.Call -> Icon.Phone to green
+                islet.island.History.Kind.Directions -> Icon.Arrow to green
+            }
+            icon(c, ic, l + 9 * dp, cy, 17f, colour)
+            val m = (now - e.at).coerceAtLeast(0) / 60_000
+            val ago = when {
+                m == 0L -> T.t("now")
+                m < 60 -> T.f("{} min", m)
+                else -> T.f("{} h", m / 60)
+            }
+            val agoW = write(c, ago, r, cy + 4.5f * dp, 12f, grey, align = Paint.Align.RIGHT)
+            val room = r - l - 30 * dp - agoW - 10 * dp
+            val tw = write(c, e.title, l + 30 * dp, cy + 4.5f * dp, 14f, white, bold = true, max = room)
+            if (e.detail.isNotEmpty() && room - tw > 40 * dp) write(c, e.detail, l + 30 * dp + tw + 8 * dp, cy + 4.5f * dp, 13f, grey, max = room - tw - 8 * dp)
+            hits.add(Hit(RectF(l, cy - rowH / 2, r, cy + rowH / 2)) {
+                when (e.kind) {
+                    islet.island.History.Kind.Screenshot -> Isle.start(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(e.key)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                    else -> Isle.open(e.key)
+                }
+                Isle.island.close(Isle.now())
+                Isle.changed()
+            })
+        }
+        if (all.size > historyRows) {
+            val from = Isle.island.historyScroll + 1
+            val to = minOf(all.size, Isle.island.historyScroll + historyRows)
+            write(c, T.f("{}–{} of {} · swipe for more", from, to, all.size), box.centerX(), box.bottom - 14 * dp, 11.5f, grey, align = Paint.Align.CENTER)
+        }
+    }
+
     private fun drawCalendar(c: Canvas, box: RectF) {
         val pad = 20 * dp
         val l = box.left + pad
@@ -2331,7 +2504,10 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
                 if (kotlin.math.hypot(dx, dy) < SWIPE * dp) return false
                 swiped = true
                 val popped = scene as? Scene.Popped
-                if (popped != null && abs(dy) > abs(dx)) {
+                if (scene == Scene.History && abs(dy) > abs(dx)) {
+                    // Up shows older ones, down newer.
+                    Isle.island.scrollHistory(if (dy < 0) historyRows else -historyRows, historyRows, Isle.now())
+                } else if (popped != null && abs(dy) > abs(dx)) {
                     // A notification: up puts it away now, down opens it (as a tap does).
                     if (dy < 0) Isle.island.dismissPop(Isle.now()) else openPop(popped.pop)
                 } else if (abs(dy) > abs(dx) && dy < 0) {
@@ -2383,7 +2559,7 @@ class IslandView(context: Context, private val window: IslandWindow) : View(cont
             is Scene.Popped -> openPop(s.pop)
             // An open card stays open when tapped (only its buttons act):
             // swipe up, tap outside or press back to close it.
-            is Scene.Expanded, Scene.Controls, Scene.Toggles, Scene.Calendar -> Unit
+            is Scene.Expanded, Scene.Controls, Scene.Toggles, Scene.Calendar, Scene.History -> Unit
             else -> Isle.island.tap(now)
         }
         Isle.changed()

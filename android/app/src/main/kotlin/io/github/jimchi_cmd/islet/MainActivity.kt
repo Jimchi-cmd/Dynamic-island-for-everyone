@@ -1247,6 +1247,18 @@ class MainActivity : AppCompatActivity() {
                 Store.setSendCalls(this, it)
                 IsletListener.instance?.reload()
             })
+            s.add(kit.toggleRow(T.t("Photos and screenshots"), T.t("Each new one lands on the computer's island, ready to drag into a chat"), Store.sendPhotos(this)) {
+                Store.setSendPhotos(this, it)
+                if (it) askForPhotos()
+                IsletListener.instance?.reload()
+            })
+            s.add(kit.toggleRow(T.t("Desk remote"), T.t("While the phone charges by the computer: mute its call, its music, its timer"), Store.deskRemote(this)) {
+                Store.setDeskRemote(this, it)
+                Isle.syncDesk()
+            })
+            s.add(kit.toggleRow(T.t("Pick up where you left off"), T.t("Walk away from one, and the other offers what you were doing"), Store.handoff(this)) {
+                Store.setHandoff(this, it)
+            })
             if (!Together.mayNotify(this) && android.os.Build.VERSION.SDK_INT >= 33) {
                 s.add(kit.row(
                     T.t("Allow notifications"),
@@ -1282,6 +1294,12 @@ class MainActivity : AppCompatActivity() {
         page = Page.Computer
         build()
         if (!hasAccess()) askForAccess()
+    }
+
+    /** Photos for the computer need Android's photo access (the same one screenshot pop-ups use). */
+    private fun askForPhotos() {
+        val p = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (!granted(p)) askPermission.launch(p)
     }
 
     private fun askForAccess() {

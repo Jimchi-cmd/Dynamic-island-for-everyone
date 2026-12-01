@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- **Rewind** (computer and phone): a bell at Control Centre's top right opens what the island showed in the last hour (messages, songs, shared text, directions, calls, photos), newest first. On the computer a tap replies, copies or opens; it also opens from the right-click menu or by scrolling up over the empty island. On the phone a tap opens the notification again, and a swipe scrolls. Kept in memory only, never saved. The weather in Control Centre moves left to make room for the bell.
+- **Type your own reply** (computer): "Type…" after the quick replies under a phone message opens a box in Settings, already addressed to that message (`islet phone reply --to <id>`).
+- **Clear on the phone too** (computer): "Clear" on the notifications card clears the phone's newest notification there as well.
+- **Photos and screenshots from the phone** (off until switched on in the phone app): each new screenshot or camera photo arrives made smaller, is saved in Downloads → "From your phone", and lands on the computer's shelf, ready to drag into a chat or a document.
+- **Desk remote** (phone): while the phone charges by the computer, its island is a remote for the computer: a big Mute for the computer's call, its music, its timer and the next event.
+- **Pick up where you left off** (both ways): three minutes away from the computer, the phone offers what you were doing there on its next unlock (start the timer, open the page you copied, play the song); put the phone down, and coming back to the computer offers what the phone was doing.
+
 ## [0.15.0] - 2026-12-01
 
 ### Added

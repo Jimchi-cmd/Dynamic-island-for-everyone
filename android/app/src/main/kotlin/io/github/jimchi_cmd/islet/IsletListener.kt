@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -18,6 +20,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
@@ -59,6 +62,11 @@ class IsletListener : NotificationListenerService(), LinkListener {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Notification.Action>?) = size > 30
     }
     private var nextReply = 0
+
+    /** Each sent notification's key, by the id the computer knows it by (to clear it from there). */
+    private val noteKeys = object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 60
+    }
 
     /** The last text sent for each notification, so an update that changes nothing isn't sent again. */
     private val sentNotes = object : LinkedHashMap<String, String>() {
@@ -150,6 +158,15 @@ class IsletListener : NotificationListenerService(), LinkListener {
         } catch (e: RuntimeException) {
             // Too many callbacks registered on this device: the link retries on its own timer.
         }
+        ContextCompat.registerReceiver(
+            this,
+            screen,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         pickSession()
     }
 
@@ -164,9 +181,11 @@ class IsletListener : NotificationListenerService(), LinkListener {
             watching = false
             try {
                 unregisterReceiver(batteryReceiver)
+                unregisterReceiver(screen)
             } catch (e: IllegalArgumentException) {
                 // Wasn't registered.
             }
+            watchPhotos(false)
             getSystemService(MediaSessionManager::class.java)?.removeOnActiveSessionsChangedListener(sessionsChanged)
             try {
                 getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback)
@@ -219,12 +238,18 @@ class IsletListener : NotificationListenerService(), LinkListener {
             resendNav()
             lastCall = ""
             resendCall()
+            watchPhotos(true)
+            Isle.syncDesk()
             registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { sendBattery(it) }
             sendMedia()
         }
     }
 
     override fun onDisconnected(reason: String) {
+        main.post {
+            watchPhotos(false)
+            Isle.syncDesk()
+        }
         Hub.computer = null
         Hub.problem = reason
         Hub.changed()
@@ -272,15 +297,13 @@ class IsletListener : NotificationListenerService(), LinkListener {
         val shown = "$title\n$text"
         if (sentNotes[sbn.key] == shown) return
         sentNotes[sbn.key] = shown
-        // A message the computer may answer: its reply button, kept under an id.
+        // Every notification gets an id, so the computer can clear it here;
+        // a message the computer may answer keeps its reply button under it too.
+        val id = "n" + (++nextReply)
+        noteKeys[id] = sbn.key
         val answer = Together.replyAction(n)
-        if (answer != null) {
-            val id = "n" + (++nextReply)
-            replies[id] = answer
-            post(FromPhone.note(appName(sbn.packageName), title.take(120), text.take(300), id, true))
-        } else {
-            post(FromPhone.note(appName(sbn.packageName), title.take(120), text.take(300)))
-        }
+        if (answer != null) replies[id] = answer
+        post(FromPhone.note(appName(sbn.packageName), title.take(120), text.take(300), id, answer != null))
     }
 
     override fun onReply(id: String, text: String) {
@@ -288,6 +311,107 @@ class IsletListener : NotificationListenerService(), LinkListener {
             val action = replies.remove(id) ?: return@post
             if (Together.answer(this, action, text)) Isle.pop(islet.island.Pop.Info(T.t("Reply sent from your computer")))
         }
+    }
+
+    override fun onDismiss(id: String) {
+        main.post {
+            val key = noteKeys.remove(id) ?: return@post
+            replies.remove(id)
+            try {
+                cancelNotification(key)
+            } catch (e: SecurityException) {
+                // Notification access was withdrawn.
+            }
+        }
+    }
+
+    override fun onDesk(desk: islet.protocol.Desk) {
+        Isle.desk(desk, Hub.computer ?: T.t("your computer"))
+    }
+
+    override fun onHandoff(handoff: islet.protocol.Handoff) {
+        if (Store.handoff(this)) Isle.offer(handoff)
+    }
+
+    /** A button on the desk remote, for the computer. */
+    fun remote(action: String) = post(FromPhone.remote(action))
+
+    // ---- The screen: put down, picked up ------------------------------------------------
+
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                // Put down: what the phone was doing, for the computer to pick up.
+                Intent.ACTION_SCREEN_OFF -> if (Store.handoff(this@IsletListener) && link?.connected == true) {
+                    post(FromPhone.handoff(Isle.handoff()))
+                }
+                // Picked up: what the computer was doing, if it was left lately.
+                Intent.ACTION_USER_PRESENT -> Isle.unlocked()
+            }
+        }
+    }
+
+    // ---- Photos and screenshots, for the computer -------------------------------------------
+
+    private val photos = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) = checkPhoto()
+    }
+    private var photosWatched = false
+    private var lastPhoto = 0L
+
+    private fun canReadPhotos() = checkSelfPermission(
+        if (Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE,
+    ) == PackageManager.PERMISSION_GRANTED
+
+    /** Watch for new photos only while they're wanted, allowed, and a computer is connected. */
+    private fun watchPhotos(on: Boolean) {
+        val want = on && Store.sendPhotos(this) && canReadPhotos()
+        if (want == photosWatched) return
+        photosWatched = want
+        if (want) {
+            contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, photos)
+        } else {
+            contentResolver.unregisterContentObserver(photos)
+        }
+    }
+
+    /** A screenshot or a camera photo taken just now: smaller, as a JPEG, in parts. */
+    private fun checkPhoto() {
+        val current = link ?: return
+        if (!current.connected) return
+        val since = System.currentTimeMillis() / 1000 - 15
+        @Suppress("DEPRECATION")
+        val folder = if (Build.VERSION.SDK_INT >= 29) MediaStore.Images.Media.RELATIVE_PATH else MediaStore.Images.Media.DATA
+        val found = try {
+            contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, folder),
+                "${MediaStore.Images.Media.DATE_ADDED} >= ?",
+                arrayOf(since.toString()),
+                "${MediaStore.Images.Media.DATE_ADDED} DESC",
+            )?.use { c -> if (c.moveToFirst()) Triple(c.getLong(0), c.getString(1).orEmpty(), c.getString(2).orEmpty()) else null }
+        } catch (e: Exception) {
+            null
+        } ?: return
+        val (id, name, path) = found
+        val screenshot = name.contains("screenshot", true) || path.contains("screenshot", true)
+        // Only what you took: screenshots and the camera's photos, not saved images.
+        if (id == lastPhoto || !(screenshot || path.contains("DCIM", true))) return
+        lastPhoto = id
+        val uri = android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+        try {
+            sender?.execute { sendPhoto(current, uri, name, screenshot) }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            // Shutting down.
+        }
+    }
+
+    private fun sendPhoto(current: Link, uri: android.net.Uri, name: String, screenshot: Boolean) {
+        val jpeg = Photos.shrink(contentResolver, uri) ?: return
+        val parts = Photos.parts(jpeg)
+        val photoId = "p" + System.nanoTime().toString(36)
+        val jpgName = name.substringBeforeLast('.') + ".jpg"
+        parts.forEachIndexed { i, data -> current.send(FromPhone.photo(photoId, jpgName, screenshot, i, parts.size, data)) }
     }
 
     override fun onRing() {

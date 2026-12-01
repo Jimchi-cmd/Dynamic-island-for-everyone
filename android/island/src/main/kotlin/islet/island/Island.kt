@@ -32,6 +32,9 @@ sealed class Scene {
 
     /** The month, with timer buttons (from the clock card's calendar button). */
     object Calendar : Scene()
+
+    /** What the island showed in the last hour (Control Centre's bell). */
+    object History : Scene()
 }
 
 /**
@@ -50,6 +53,14 @@ class Island(var showEmpty: Boolean = true) {
     private var controls = false
     private var calendar = false
     private var toggles = false
+    private var history = false
+
+    /** What the island showed in the last hour. */
+    val past = History()
+
+    /** How far the history list is scrolled (rows). */
+    var historyScroll = 0
+        private set
 
     /** Whether the toggles panel's back button returns to the control centre (else to the clock card). */
     private var togglesFromControls = false
@@ -62,8 +73,9 @@ class Island(var showEmpty: Boolean = true) {
     fun get(id: String): Live? = lives[id]
 
     /** Add or update an activity. */
-    fun put(live: Live) {
+    fun put(live: Live, now: Long = System.currentTimeMillis()) {
         lives[live.id] = live
+        past.saw(live, now)
     }
 
     fun remove(id: String) {
@@ -82,6 +94,7 @@ class Island(var showEmpty: Boolean = true) {
      * waiting one takes that one's place).
      */
     fun pop(p: Pop, now: Long) {
+        past.saw(p, now)
         val showing = current
         if (showing == null || showing.key == p.key || expired(now)) {
             current = p
@@ -138,6 +151,7 @@ class Island(var showEmpty: Boolean = true) {
     fun scene(now: Long): Scene {
         tick(now)
         if (toggles) return Scene.Toggles
+        if (history) return Scene.History
         if (calendar) return Scene.Calendar
         if (controls) return Scene.Controls
         if (expanded) return Scene.Expanded(primary())
@@ -163,6 +177,7 @@ class Island(var showEmpty: Boolean = true) {
         tick(now)
         when {
             toggles -> toggles = false
+            history -> history = false
             calendar -> calendar = false
             controls -> controls = false
             expanded -> expanded = false
@@ -179,14 +194,35 @@ class Island(var showEmpty: Boolean = true) {
         backToCalendar = false
         backToCard = false
         toggles = false
+        history = false
         controls = true
         expanded = false
         calendar = false
         peekUntil = 0
     }
 
+    /** Control Centre's bell: what the island showed in the last hour. */
+    fun showHistory() {
+        historyFromControls = controls
+        history = true
+        historyScroll = 0
+        toggles = false
+        controls = false
+        expanded = false
+        calendar = false
+    }
+
+    private var historyFromControls = false
+
+    /** Scroll the history list by `rows` (negative: back up), within it. */
+    fun scrollHistory(rows: Int, shown: Int, now: Long) {
+        val most = (past.recent(now).size - shown).coerceAtLeast(0)
+        historyScroll = (historyScroll + rows).coerceIn(0, most)
+    }
+
     /** The clock card's calendar button. */
     fun showCalendar() {
+        history = false
         toggles = false
         calendar = true
         controls = false
@@ -229,6 +265,11 @@ class Island(var showEmpty: Boolean = true) {
      * activity's, or the calendar), else to the main card.
      */
     fun back() {
+        if (history) {
+            history = false
+            if (historyFromControls) controls = true else expanded = true
+            return
+        }
         if (toggles) {
             toggles = false
             if (togglesFromControls) controls = true else expanded = true
@@ -244,17 +285,18 @@ class Island(var showEmpty: Boolean = true) {
     /** Swipe up, the back gesture or a tap outside: close it. */
     fun close(now: Long) {
         peekUntil = 0
-        if (controls || expanded || calendar || toggles) {
+        if (controls || expanded || calendar || toggles || history) {
             controls = false
             expanded = false
             calendar = false
             toggles = false
+            history = false
         } else if (current != null) {
             dismissPop(now)
         }
     }
 
-    val isOpen get() = controls || expanded || calendar || toggles
+    val isOpen get() = controls || expanded || calendar || toggles || history
 
     companion object {
         /** How long the strip stays after a tap. */
