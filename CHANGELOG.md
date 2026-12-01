@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-01
+
 ### Added
 - **Rewind** (computer and phone): a bell at Control Centre's top right opens what the island showed in the last hour (messages, songs, shared text, directions, calls, photos), newest first. On the computer a tap replies, copies or opens; it also opens from the right-click menu or by scrolling up over the empty island. On the phone a tap opens the notification again, and a swipe scrolls. Kept in memory only, never saved. The weather in Control Centre moves left to make room for the bell.
 - **Type your own reply** (computer): "Type…" after the quick replies under a phone message opens a box in Settings, already addressed to that message (`islet phone reply --to <id>`).
