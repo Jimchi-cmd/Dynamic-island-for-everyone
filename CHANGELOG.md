@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-01
+
 ### Added
 - Computer: calls on the paired phone show on the computer's island. A ringing call opens it with the caller's name and **Answer** and **Decline**, pressed on the phone for you; once answered it shows how long the call has lasted, with **Hang up**. The phone app has a **Calls** switch.
 
