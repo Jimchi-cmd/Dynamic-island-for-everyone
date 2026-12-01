@@ -192,6 +192,18 @@ pub enum UiAction {
     CopyText(String),
 }
 
+/// How long what the phone was doing stays worth offering (seconds).
+const PICKUP_SECS: f64 = 30.0 * 60.0;
+
+/// What a tap on a "pick up from your phone" row does.
+#[derive(Debug, Clone, PartialEq)]
+enum PickUp {
+    /// Start a timer here with what was left of the phone's.
+    Timer(f64, String),
+    Copy(String),
+    Open(String),
+}
+
 /// Windows has no public API to connect Bluetooth devices: its settings do.
 const BLUETOOTH_SETTINGS: &str = "ms-settings:bluetooth";
 
@@ -416,6 +428,10 @@ pub struct App {
     rewind: islet_core::rewind::Rewind,
     /// What could be picked up from the phone, and when it said so.
     phone_handoff: Option<(islet_core::phone::Handoff, f64)>,
+    /// What the phone's desk remote last heard, and when.
+    desk_sent: Option<(islet_core::phone::Desk, f64)>,
+    /// Since when you've been away from the computer.
+    away_since: Option<f64>,
     /// The Join button being pressed on the agenda card (its link).
     join_press: Option<String>,
 }
@@ -538,6 +554,8 @@ impl App {
             call_button: None,
             rewind: islet_core::rewind::Rewind::default(),
             phone_handoff: None,
+            desk_sent: None,
+            away_since: None,
             join_press: None,
         };
         app.anim_region = app.target_bounds();
@@ -1261,6 +1279,140 @@ impl App {
         }
     }
 
+    /// What the phone's desk remote shows: the computer's own music, its
+    /// call, the next event and the timer.
+    pub fn desk(&self, t: f64) -> islet_core::phone::Desk {
+        let mut d = islet_core::phone::Desk::default();
+        if let Some(m) = self.activities.media().filter(|m| m.source != crate::providers::phone::SOURCE) {
+            (d.music, d.artist, d.playing) = (m.title.clone(), m.artist.clone(), m.playing);
+        }
+        if let Some(c) = self.activities.call() {
+            d.call = content::call_title(c).to_string();
+            d.muted = c.muted == Some(true);
+        }
+        if let Some((summary, starts)) = self.live(t).iter().find_map(|l| match l {
+            Live::Event { event, starts_at } => Some((event.summary.clone(), *starts_at)),
+            _ => None,
+        }) {
+            (d.next, d.next_in) = (summary, (starts - t).max(0.0).round());
+        }
+        if let Some(tm) = &self.timer {
+            (d.timer, d.timer_left, d.timer_running) = (tm.title(), tm.remaining(t).round(), tm.running());
+        }
+        d
+    }
+
+    /// Tell the phone's desk remote what changed (and once a minute anyway,
+    /// so its countdowns stay right). Only while a phone is connected.
+    fn push_desk(&mut self, t: f64) {
+        if !self.phone_here() {
+            self.desk_sent = None;
+            return;
+        }
+        let d = self.desk(t);
+        // The countdowns move by themselves on the phone: not news.
+        let same = |a: &islet_core::phone::Desk, b: &islet_core::phone::Desk| {
+            islet_core::phone::Desk { next_in: 0.0, timer_left: 0.0, ..a.clone() }
+                == islet_core::phone::Desk { next_in: 0.0, timer_left: 0.0, ..b.clone() }
+        };
+        let stale = self.desk_sent.as_ref().is_none_or(|(old, at)| !same(old, &d) || t - at >= 60.0);
+        if stale {
+            self.desk_sent = Some((d.clone(), t));
+            self.ui_actions.push(UiAction::Phone(islet_core::phone::ToPhone::Desk(d)));
+        }
+    }
+
+    /// What the computer was doing, for the phone to pick up.
+    pub fn handoff(&self, t: f64) -> islet_core::phone::Handoff {
+        let mut h = islet_core::phone::Handoff::default();
+        if let Some(tm) = self.timer.as_ref().filter(|tm| tm.remaining(t) > 5.0) {
+            (h.timer, h.timer_left, h.timer_running) = (tm.title(), tm.remaining(t).round(), tm.running());
+        }
+        if let Some(m) = self.activities.media().filter(|m| m.source != crate::providers::phone::SOURCE) {
+            (h.song, h.artist) = (m.title.clone(), m.artist.clone());
+        }
+        // The newest thing copied, when it is a web page.
+        if let Some(islet_core::clipboard::Clip::Text(text)) = self.clip.items().next() {
+            let link = text.trim();
+            if link.starts_with("https://") && !link.contains(char::is_whitespace) && link.len() <= 2000 {
+                h.link = link.to_string();
+            }
+        }
+        h
+    }
+
+    /// Away a few minutes: the phone gets what was going on here. Back: what
+    /// the phone was doing meanwhile is offered here.
+    fn away(&mut self, away: bool, t: f64) -> bool {
+        if away {
+            self.away_since = Some(t);
+            let h = self.handoff(t);
+            if !h.is_empty() && self.phone_here() {
+                self.ui_actions.push(UiAction::Phone(islet_core::phone::ToPhone::Handoff(h)));
+            }
+            return false;
+        }
+        let Some(since) = self.away_since.take() else { return false };
+        let fresh = self.phone_handoff.as_ref().is_some_and(|(_, at)| *at >= since && t - at < PICKUP_SECS);
+        if !fresh {
+            return false;
+        }
+        self.menu = false;
+        self.panel = Some(Panel::Pickup);
+        if !self.island.presentation().is_open() {
+            self.signal(Signal::Click, t);
+        }
+        if !self.hovered {
+            self.left_open_at = Some(t);
+        }
+        self.sync_live(t);
+        true
+    }
+
+    /// The rows of the "pick up from your phone" list: (icon, title, detail, what a tap does).
+    fn pickup_rows(&self) -> Vec<(Icon, String, String, PickUp)> {
+        let Some((h, _)) = &self.phone_handoff else { return Vec::new() };
+        let mut v = Vec::new();
+        if !h.timer.is_empty() {
+            let left = islet_core::timer::format_countdown(h.timer_left);
+            v.push((
+                Icon::Stopwatch,
+                h.timer.clone(),
+                tf("{} left", &[&left]),
+                PickUp::Timer(h.timer_left, h.timer.clone()),
+            ));
+        }
+        if !h.song.is_empty() {
+            let words = if h.artist.is_empty() { h.song.clone() } else { format!("{} – {}", h.song, h.artist) };
+            v.push((Icon::Music, h.song.clone(), h.artist.clone(), PickUp::Copy(words)));
+        }
+        if !h.link.is_empty() {
+            v.push((Icon::Navigation, h.link.clone(), String::new(), PickUp::Open(h.link.clone())));
+        }
+        if !h.note.is_empty() {
+            v.push((
+                Icon::Checklist,
+                h.note.lines().next().unwrap_or("").to_string(),
+                String::new(),
+                PickUp::Copy(h.note.clone()),
+            ));
+        }
+        v
+    }
+
+    fn pickup_act(&mut self, i: usize, t: f64) {
+        let Some((_, _, _, act)) = self.pickup_rows().into_iter().nth(i) else { return };
+        match act {
+            PickUp::Timer(secs, label) => {
+                self.timer_command(TimerCommand::Start { secs, label }, t);
+            }
+            PickUp::Copy(text) => self.ui_actions.push(UiAction::CopyText(text)),
+            PickUp::Open(url) => self.ui_actions.push(UiAction::Url(url)),
+        }
+        self.phone_handoff = None;
+        self.signal(Signal::Escape, t);
+    }
+
     /// A button on the phone's desk remote: the same as pressing it here.
     fn remote(&mut self, action: &str, t: f64) -> bool {
         match action {
@@ -1714,6 +1866,7 @@ impl App {
                 (n, (n > 0).then(|| (content::CLIPBOARD_CLEAR.to_string(), true)))
             }
             Panel::Rewind => (self.rewind.len(), None),
+            Panel::Pickup => (self.pickup_rows().len(), None),
         }
     }
 
@@ -1762,7 +1915,8 @@ impl App {
                     | Panel::Todo
                     | Panel::Calendar
                     | Panel::Shortcuts
-                    | Panel::Rewind => {}
+                    | Panel::Rewind
+                    | Panel::Pickup => {}
                 }
             }
             ConnHit::Quick(q) => {
@@ -1910,6 +2064,7 @@ impl App {
                         self.todo_dirty = true;
                     }
                 }
+                Some(Panel::Pickup) => self.pickup_act(i + self.scroll_of(Panel::Pickup), t),
                 Some(Panel::Rewind) => {
                     if let Some(act) = self.rewind.get(i + self.scroll_of(Panel::Rewind)).map(|e| e.act.clone()) {
                         self.rewind_act(act, t);
@@ -2172,6 +2327,7 @@ impl App {
                             Panel::Shortcuts => tr("Shortcuts").into(),
                             Panel::Clipboard => tf("Clipboard history, {} items", &[&self.clip.len()]),
                             Panel::Rewind => tr("Rewind").into(),
+                            Panel::Pickup => tr("Pick up from your phone").into(),
                         };
                         buttons.push((name, r));
                     }
@@ -2265,6 +2421,9 @@ impl App {
                             .collect(),
                         Panel::Clipboard => self.clip.items().map(|c| tf("Copy {}", &[&c.label()])).collect(),
                         Panel::Rewind => self.rewind.entries().map(|e| format!("{}, {}", e.title, e.detail)).collect(),
+                        Panel::Pickup => {
+                            self.pickup_rows().into_iter().map(|(_, t, d, _)| format!("{t}, {d}")).collect()
+                        }
                     };
                     let (total, footer) = self.panel_list(p);
                     let scroll = self.scroll_of(p);
@@ -2542,6 +2701,7 @@ impl App {
             // A photo from the phone: on the shelf, ready to drag out.
             Report::PhonePhoto { path, .. } => self.drop_files(vec![(path, false)], t),
             Report::PhoneRemote(action) => self.remote(&action, t),
+            Report::Away(away) => self.away(away, t),
             Report::PhoneHandoff(h) => {
                 self.phone_handoff = (!h.is_empty()).then_some((h, t));
                 false
@@ -3102,6 +3262,21 @@ impl App {
                     eo,
                     engine,
                 )),
+                OpenContent::Panel(Panel::Pickup) => {
+                    let rows: Vec<_> = self
+                        .pickup_rows()
+                        .into_iter()
+                        .map(|(i, t, d, a)| {
+                            let hint = match a {
+                                PickUp::Timer(..) => tr("Start here"),
+                                PickUp::Copy(_) => tr("Copy"),
+                                PickUp::Open(_) => tr("Open"),
+                            };
+                            (i, t, d, hint.to_string())
+                        })
+                        .collect();
+                    out.extend(content::expanded_pickup(cr, &rows, eo, engine))
+                }
                 OpenContent::Panel(Panel::Rewind) => {
                     let entries: Vec<_> =
                         self.rewind.entries().map(|e| (e, islet_core::rewind::ago(t - e.at))).collect();
@@ -3397,6 +3572,7 @@ impl App {
                                 Panel::Shortcuts => content::list_height(self.prefs.shortcuts.len(), true),
                                 Panel::Clipboard => content::list_height(self.clip.len(), !self.clip.is_empty()),
                                 Panel::Rewind => content::list_height(self.rewind.len(), false),
+                                Panel::Pickup => content::list_height(self.pickup_rows().len(), false),
                                 Panel::Shelf => content::list_height(
                                     self.shelf.len(),
                                     content::shelf_footer(self.shelf.len(), self.dragging).is_some(),
@@ -3838,6 +4014,7 @@ impl App {
     /// Advance timers. Returns true if anything changed.
     pub fn tick(&mut self, t: f64) -> bool {
         self.rewind.forget_old(t);
+        self.push_desk(t);
         let mut changed = self.timer_tick(t);
         // The pointer has rested on the empty island: grow it.
         if self.hover_since.is_some_and(|since| t >= since + HOVER_DELAY) {
@@ -7243,6 +7420,82 @@ mod tests {
         assert!(app.handle(Event::Scroll { dx: 0.0, dy: -1.2 }, 4011.0));
         assert_eq!(app.panel, Some(Panel::Rewind));
         assert!(app.menu_items(4012.0).iter().any(|i| i.action == content::MenuAction::Rewind));
+    }
+
+    fn with_phone(app: &mut App, t: f64) {
+        let phone = BatteryDevice {
+            id: islet_core::phone::PHONE_DEVICE.into(),
+            name: "Pixel 8".into(),
+            kind: DeviceKind::Phone,
+            percent: 80,
+            charging: false,
+            parts: Vec::new(),
+        };
+        app.report(Report::DeviceConnected(phone), t);
+    }
+
+    fn phone_messages(app: &mut App) -> Vec<islet_core::phone::ToPhone> {
+        app.take_ui_actions()
+            .into_iter()
+            .filter_map(|a| if let UiAction::Phone(m) = a { Some(m) } else { None })
+            .collect()
+    }
+
+    #[test]
+    fn the_desk_remote_hears_what_changes_on_the_computer() {
+        use islet_core::phone::ToPhone;
+        let mut app = App::new(Demo::None, false);
+        app.report(Report::Media(Some(song(true))), 0.0);
+        app.tick(1.0);
+        assert!(phone_messages(&mut app).is_empty(), "nothing without a phone");
+        with_phone(&mut app, 2.0);
+        app.tick(3.0);
+        let sent = phone_messages(&mut app);
+        assert!(matches!(&sent[..], [ToPhone::Desk(d)] if d.music == "Song" && d.playing), "{sent:?}");
+        app.tick(4.0);
+        assert!(phone_messages(&mut app).is_empty(), "nothing new, nothing sent");
+        app.timer_command(TimerCommand::Start { secs: 600.0, label: "Tea".into() }, 5.0);
+        app.tick(5.5);
+        assert!(
+            matches!(&phone_messages(&mut app)[..], [ToPhone::Desk(d)] if d.timer_running && d.timer_left == 600.0)
+        );
+        app.tick(70.0);
+        assert_eq!(phone_messages(&mut app).len(), 1, "once a minute anyway");
+    }
+
+    #[test]
+    fn leaving_and_coming_back_hands_things_over() {
+        use islet_core::phone::{Handoff, ToPhone};
+        let mut app = App::new(Demo::None, false);
+        with_phone(&mut app, 0.0);
+        app.timer_command(TimerCommand::Start { secs: 900.0, label: "Focus".into() }, 0.0);
+        app.tick(1.0);
+        app.take_ui_actions();
+        // Away: the phone gets the timer to carry on with.
+        app.report(Report::Away(true), 100.0);
+        let sent = phone_messages(&mut app);
+        assert!(
+            matches!(&sent[..], [ToPhone::Handoff(h)] if h.timer_running && (h.timer_left - 800.0).abs() < 1.0),
+            "{sent:?}"
+        );
+        // Meanwhile the phone put down a song and a page; back here, they're offered.
+        let from_phone = Handoff {
+            song: "Song".into(),
+            artist: "Band".into(),
+            link: "https://example.com/a".into(),
+            ..Handoff::default()
+        };
+        app.report(Report::PhoneHandoff(from_phone), 300.0);
+        assert!(app.report(Report::Away(false), 400.0));
+        assert_eq!(app.panel, Some(Panel::Pickup));
+        assert_eq!(app.pickup_rows().len(), 2);
+        let rows = content::list_rows(app.content_rect(app.settled_pill()), 2);
+        press(&mut app, rows[1], 401.0);
+        assert_eq!(app.take_ui_actions(), vec![UiAction::Url("https://example.com/a".into())]);
+        // An old offer, or one from before you left, isn't shown.
+        app.report(Report::Away(true), 500.0);
+        app.report(Report::Away(false), 600.0);
+        assert_ne!(app.panel, Some(Panel::Pickup));
     }
 
     #[test]

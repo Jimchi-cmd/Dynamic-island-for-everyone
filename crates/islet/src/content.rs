@@ -81,6 +81,8 @@ pub enum Panel {
     Shortcuts,
     /// What the island showed in the last hour.
     Rewind,
+    /// What the phone was doing while you were away: pick it up here.
+    Pickup,
 }
 
 /// What a tap on the clock card or a list lands on.
@@ -2307,7 +2309,8 @@ pub fn clock_chip_elements(
             | Panel::Todo
             | Panel::Calendar
             | Panel::Shortcuts
-            | Panel::Rewind => {
+            | Panel::Rewind
+            | Panel::Pickup => {
                 let icon = match panel {
                     Panel::Rewind => Icon::History,
                     Panel::Shelf => Icon::Folder,
@@ -2841,6 +2844,35 @@ pub fn cc_notes_button_elements(pill: Rect, count: usize, o: f32) -> Vec<Element
             color2: RED,
             opacity: o,
         });
+    }
+    v
+}
+
+/// "Pick up from your phone": what it was doing while you were away, a row
+/// each with what a tap does.
+pub fn expanded_pickup(
+    pill: Rect,
+    rows: &[(Icon, String, String, String)],
+    o: f32,
+    engine: &mut TextEngine,
+) -> Vec<Element> {
+    let mut v = list_header_elements(pill, Icon::Phone, tr("Pick up from your phone"), None, o, engine);
+    let title = TextStyle { size: 14.0, weight: 600, opacity: o, ..TextStyle::default() };
+    let detail = TextStyle { size: 13.0, opacity: o * 0.6, ..TextStyle::default() };
+    let hint_style =
+        TextStyle { size: 12.5, weight: 600, opacity: o, color: GREEN, align: Align::Right, ..TextStyle::default() };
+    for (r, (icon, t, d, hint)) in list_rows(pill, rows.len()).iter().zip(rows) {
+        let (x, cy, rw) = (r.x as f32, (r.y + r.h / 2.0) as f32, r.w as f32);
+        v.push(Element::Icon { icon: *icon, x: x + 8.0, y: cy - 9.0, size: 18.0, color: WHITE, opacity: o });
+        let hw = engine.measure(hint, &hint_style);
+        v.push(text(hint.clone(), hint_style, x + rw - 8.0, cy + 4.5));
+        let room = rw - 44.0 - hw - 14.0;
+        let tt = engine.ellipsize(t, &title, room);
+        let tw = engine.measure(&tt, &title);
+        v.push(text(tt, title, x + 36.0, cy + 4.5));
+        if !d.is_empty() && room - tw > 40.0 {
+            v.push(text(engine.ellipsize(d, &detail, room - tw - 8.0), detail, x + 36.0 + tw + 8.0, cy + 4.5));
+        }
     }
     v
 }

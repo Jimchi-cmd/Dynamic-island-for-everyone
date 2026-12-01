@@ -436,6 +436,7 @@ fn run() -> platform::Result<()> {
                         needs_frame |= app.phone_unreachable(t);
                     }
                 }
+                Control::PhoneReplyTo(id, text) => app.send_reply(id, text),
                 Control::PhoneReply(text) => match app.reply_target() {
                     // Goes out with the other things the island asked for, below.
                     Some(id) => app.send_reply(id, text),

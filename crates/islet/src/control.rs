@@ -46,6 +46,8 @@ pub enum Control {
     PhoneRing,
     PhoneSend(String),
     PhoneReply(String),
+    /// Answer the phone's message with this id (the island's "Type…").
+    PhoneReplyTo(String, String),
 }
 
 fn token() -> String {
@@ -126,6 +128,9 @@ fn handle(stream: &TcpStream, token: &str) -> Result<Control, String> {
         (Some("phone-reply"), Some(json)) => {
             serde_json::from_str(json).map(Control::PhoneReply).map_err(|e| e.to_string())
         }
+        (Some("phone-reply-to"), Some(json)) => serde_json::from_str::<(String, String)>(json)
+            .map(|(id, text)| Control::PhoneReplyTo(id, text))
+            .map_err(|e| e.to_string()),
         _ => Err("unknown command".into()),
     }
 }
@@ -173,6 +178,9 @@ pub fn send(cmd: &Control) -> Result<(), String> {
         }
         Control::PhoneReply(text) => {
             format!("{token}\tphone-reply\t{}", serde_json::to_string(text).map_err(|e| e.to_string())?)
+        }
+        Control::PhoneReplyTo(id, text) => {
+            format!("{token}\tphone-reply-to\t{}", serde_json::to_string(&(id, text)).map_err(|e| e.to_string())?)
         }
     };
     writeln!(stream, "{line}").map_err(|e| e.to_string())?;

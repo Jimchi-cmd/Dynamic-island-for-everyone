@@ -258,6 +258,9 @@ pub enum Report {
     PhoneRemote(String),
     /// What could be picked up from the phone (sent when it was put down).
     PhoneHandoff(crate::phone::Handoff),
+    /// You left the computer a few minutes ago (true), or just came back
+    /// (false). Read only while a phone is connected.
+    Away(bool),
     /// An alarm started ringing (None when it stops or snoozes).
     Alarm(Option<crate::alarm::Alarm>),
     /// Wi-Fi / Bluetooth lists and connection progress.
@@ -696,7 +699,7 @@ impl Activities {
                 true
             }
             // The island itself acts on these (the shelf, its buttons, its offers).
-            Report::PhonePhoto { .. } | Report::PhoneRemote(_) | Report::PhoneHandoff(_) => false,
+            Report::PhonePhoto { .. } | Report::PhoneRemote(_) | Report::PhoneHandoff(_) | Report::Away(_) => false,
             Report::PhoneCall(c) => {
                 let call = c.map(|pc| {
                     // Its start stays put while the state doesn't change (each

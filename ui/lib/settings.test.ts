@@ -80,6 +80,8 @@ describe('connections', () => {
     expect(parsePage('bluetooth')).toEqual({ page: 'connections', ssid: null });
     expect(parsePage(null)).toBeNull();
     expect(parsePage('pro')).toEqual({ page: 'extras', ssid: null });
+    expect(parsePage('reply:n7')).toEqual({ page: 'connections', ssid: null, reply: 'n7' });
+    expect(parsePage('reply:../x')).toEqual({ page: 'reply', ssid: null });
   });
 
   it('draws signal bars', () => {

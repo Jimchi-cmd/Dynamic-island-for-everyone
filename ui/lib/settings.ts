@@ -216,12 +216,16 @@ export interface BtList {
   note: string | null;
 }
 
-/** `--page wifi:Cafe` → { page: 'connections', ssid: 'Cafe' }. */
-export function parsePage(arg: string | null): { page: string; ssid: string | null } | null {
+/**
+ * `--page wifi:Cafe` → { page: 'connections', ssid: 'Cafe' };
+ * `--page reply:n7` → { page: 'connections', ssid: null, reply: 'n7' } (the island's "Type…").
+ */
+export function parsePage(arg: string | null): { page: string; ssid: string | null; reply?: string } | null {
   if (!arg) return null;
   const [page, ...rest] = arg.split(':');
   const ssid = rest.join(':');
   if (page === 'wifi' || page === 'bluetooth') return { page: 'connections', ssid: ssid || null };
+  if (page === 'reply' && /^[A-Za-z0-9]{1,64}$/.test(ssid)) return { page: 'connections', ssid: null, reply: ssid };
   // Islet Pro's page became Extras.
   if (page === 'pro') return { page: 'extras', ssid: null };
   return { page: page ?? '', ssid: null };

@@ -12,6 +12,7 @@ mod dbus_util;
 mod demo;
 pub mod downloads;
 pub mod hog;
+pub mod idle;
 #[cfg(target_os = "linux")]
 mod linux_battery;
 #[cfg(target_os = "linux")]
@@ -168,6 +169,7 @@ fn describe(r: &Report) -> String {
         // Where someone is going stays out of the log.
         Report::PhonePhoto { screenshot, .. } => format!("phone photo (screenshot={screenshot})"),
         Report::PhoneRemote(a) => format!("phone remote: {a}"),
+        Report::Away(a) => format!("away: {a}"),
         Report::PhoneHandoff(h) => format!("phone handoff (empty={})", h.is_empty()),
         // Who is calling stays out of the log too.
         Report::PhoneCall(c) => format!(

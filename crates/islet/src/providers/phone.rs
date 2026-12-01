@@ -83,6 +83,18 @@ pub fn start(sink: Sink, key: [u8; KEY_LEN], wanted_port: u16, computer: String)
     let (listener, port) = bind(wanted_port)?;
     let on = Arc::new(AtomicBool::new(true));
     let outbox: Outbox = Arc::default();
+    // Away from the computer, or back: read every 20 s while a phone is connected.
+    let (idle_flag, idle_out, idle_sink) = (on.clone(), outbox.clone(), sink.clone());
+    let _ = std::thread::Builder::new().name("islet-idle".into()).spawn(move || {
+        let mut presence = super::idle::Presence::default();
+        while idle_flag.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_secs(20));
+            let connected = idle_out.lock().is_ok_and(|o| o.is_some());
+            if let Some(change) = connected.then(super::idle::seconds).flatten().and_then(|s| presence.read(s)) {
+                idle_sink.send(Report::Away(change));
+            }
+        }
+    });
     let (flag, out) = (on.clone(), outbox.clone());
     std::thread::Builder::new()
         .name("islet-phone".into())

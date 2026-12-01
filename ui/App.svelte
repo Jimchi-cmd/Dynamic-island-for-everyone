@@ -878,6 +878,9 @@
   // The phone and the computer together: ring, send, reply, quick replies.
   let phoneSendText = $state('');
   let phoneReplyText = $state('');
+  /** The message the island's "Type…" chose (else the newest is answered). */
+  let replyTo = $state<string | null>(null);
+  let replyBox = $state<HTMLInputElement | null>(null);
   let phoneSayNote = $state('');
   let quickReplies: string[] = $state(['', '', '', '']);
   async function loadQuickReplies() {
@@ -888,6 +891,15 @@
       // The island's command line isn't there: keep the boxes empty.
     }
   }
+  // The island's "Type…" names the message; otherwise the newest is answered.
+  function sendReply() {
+    const args = replyTo ? ['phone', 'reply', '--to', replyTo, '-'] : ['phone', 'reply', '-'];
+    void phoneSay(args, phoneReplyText, () => {
+      phoneReplyText = '';
+      replyTo = null;
+    });
+  }
+
   async function phoneSay(args: string[], input?: string, then?: () => void) {
     phoneSayNote = '';
     try {
@@ -1146,6 +1158,11 @@
     if (wanted?.page === 'connections') {
       page = 'connections';
       joining = wanted.ssid;
+      if (wanted.reply) {
+        replyTo = wanted.reply;
+        // Straight to the box, ready to type.
+        setTimeout(() => replyBox?.focus(), 300);
+      }
     }
     if (status?.trip) trip = { ...status.trip };
     // Opening Settings starts the island if it isn't running (after setup).
@@ -2141,11 +2158,17 @@
             </div>
             <p class="muted small">{tr("It lands on the phone's clipboard, with a notification (links open with one tap). On the phone, Share → Islet sends things the other way, onto this computer's clipboard.")}</p>
             <label for="preply">{tr("Reply to the phone's newest message")}</label>
-            <input id="preply" bind:value={phoneReplyText} placeholder={tr("Your reply")} />
+            <input
+              id="preply"
+              bind:this={replyBox}
+              bind:value={phoneReplyText}
+              placeholder={tr("Your reply")}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' && phoneReplyText.trim()) sendReply();
+              }}
+            />
             <div class="actions">
-              <button disabled={!phoneReplyText.trim()} onclick={() => phoneSay(['phone', 'reply', '-'], phoneReplyText, () => (phoneReplyText = ''))}
-                >{tr("Reply")}</button
-              >
+              <button class:primary={replyTo !== null} disabled={!phoneReplyText.trim()} onclick={sendReply}>{tr("Reply")}</button>
             </div>
             <span class="label">{tr("Quick replies")}</span>
             <p class="muted small">{tr("Shown under a message on the island that can be answered (WhatsApp, Messages and other chat apps). Up to four, each a few words.")}</p>

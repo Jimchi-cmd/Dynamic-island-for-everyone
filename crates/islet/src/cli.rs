@@ -191,6 +191,15 @@ pub fn run(args: &[String]) -> Option<Result<String, String>> {
         ["phone", "send", rest @ ..] => text_arg(rest, "Type what to send and press Enter:")
             .and_then(|text| control::send(&Control::PhoneSend(text)))
             .map(|_| tr("Sent to your phone.").into()),
+        ["phone", "reply", "--to", id, rest @ ..] => {
+            if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+                Err(tr("That message can't be answered from here.").into())
+            } else {
+                text_arg(rest, "Type your reply and press Enter:")
+                    .and_then(|text| control::send(&Control::PhoneReplyTo(id.to_string(), text)))
+                    .map(|_| tr("Sent.").into())
+            }
+        }
         ["phone", "reply", rest @ ..] => text_arg(rest, "Type your reply and press Enter:")
             .and_then(|text| control::send(&Control::PhoneReply(text)))
             .map(|_| tr("Sent.").into()),
